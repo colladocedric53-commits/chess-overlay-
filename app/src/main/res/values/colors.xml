@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="orsted_primary">#2ecc71</color>
-    <color name="orsted_background">#0D1C19</color>
+    <color name="orsted_primary">#A3CC77</color>
+    <color name="orsted_background">#141518</color>
     <color name="orsted_background_alt">#1c1c1e</color>
-    <color name="orsted_card">#152B25</color>
+    <color name="orsted_card">#22252B</color>
     <color name="orsted_text">#ffffff</color>
-    <color name="orsted_text_secondary">#A8BCB3</color>
+    <color name="orsted_text_secondary">#B0B8C3</color>
 </resources>

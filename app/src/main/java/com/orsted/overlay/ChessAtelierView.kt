@@ -11,13 +11,18 @@ import kotlin.math.sin
 class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val knight = Path().apply {
-        moveTo(88f, 173f); lineTo(105f, 135f)
-        cubicTo(112f, 117f, 106f, 110f, 94f, 105f)
-        lineTo(75f, 114f); lineTo(57f, 105f); lineTo(61f, 88f)
-        lineTo(87f, 56f); lineTo(87f, 35f); lineTo(104f, 47f)
-        lineTo(120f, 31f); lineTo(124f, 56f)
-        cubicTo(163f, 75f, 162f, 111f, 145f, 141f)
-        lineTo(155f, 173f); close()
+        // Forward-pitched muzzle, blade-like mane and armored neck.
+        moveTo(82f, 173f); lineTo(104f, 129f); lineTo(102f, 112f)
+        lineTo(87f, 106f); lineTo(65f, 116f); lineTo(46f, 105f)
+        lineTo(52f, 88f); lineTo(82f, 56f)
+        lineTo(79f, 29f); lineTo(101f, 44f)
+        lineTo(117f, 23f); lineTo(126f, 51f)
+        lineTo(146f, 60f); lineTo(137f, 65f)
+        lineTo(159f, 80f); lineTo(147f, 83f)
+        lineTo(168f, 103f); lineTo(153f, 102f)
+        lineTo(164f, 126f); lineTo(150f, 121f)
+        lineTo(145f, 144f); lineTo(157f, 173f); close()
+
     }
     private var accent = Color.rgb(46, 204, 113)
     private var ink = Color.WHITE
@@ -79,9 +84,20 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
         canvas.drawPath(knight, paint)
         paint.style = Paint.Style.FILL
         paint.color = Color.rgb(12, 30, 25)
-        canvas.drawCircle(92f, 76f, 3.2f, paint)
-        paint.color = alpha(ink, 160)
-        canvas.drawCircle(91f, 75f, 1f, paint)
+        val eye = Path().apply {
+            moveTo(80f, 74f); lineTo(98f, 78f); lineTo(84f, 83f); close()
+        }
+        canvas.drawPath(eye, paint)
+        // Faceted armor seams across the neck.
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.6f
+        paint.color = alpha(ink, 110)
+        canvas.drawLine(119f, 63f, 139f, 100f, paint)
+        canvas.drawLine(139f, 100f, 119f, 150f, paint)
+        canvas.drawLine(119f, 150f, 145f, 164f, paint)
+        paint.color = alpha(accent, 220)
+        canvas.drawLine(67f, 98f, 87f, 94f, paint)
+        paint.style = Paint.Style.FILL
         canvas.restore()
         canvas.restore()
     }

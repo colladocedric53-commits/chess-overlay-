@@ -17,7 +17,7 @@
         android:textSize="10sp" android:letterSpacing="0.24" android:layout_marginBottom="12dp" android:textColor="@color/orsted_primary" />
     <TextView android:id="@+id/pickerTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:text="@string/picker_headline" android:textColor="@color/orsted_text" android:textSize="42sp"
-        android:fontFamily="serif" android:lineSpacingExtra="0dp" android:letterSpacing="-0.035" />
+        android:fontFamily="sans-serif-condensed" android:textStyle="bold" android:lineSpacingExtra="0dp" android:letterSpacing="-0.025" />
     <TextView android:id="@+id/pickerSubtitle" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:text="@string/picker_subtitle" android:textColor="@color/orsted_text_secondary" android:textSize="15sp"
         android:lineSpacingExtra="5dp" android:layout_marginTop="12dp" android:layout_marginBottom="28dp" />
@@ -49,19 +49,43 @@
             <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="›" android:textSize="28sp" android:textColor="@color/orsted_primary" android:importantForAccessibility="no" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
-    <com.google.android.material.button.MaterialButton android:id="@+id/homeThemeButton"
-        android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="52dp"
-        android:text="@string/home_theme" android:layout_marginTop="8dp" app:cornerRadius="24dp" android:letterSpacing="0.06" />
-    <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/desktopModeSwitch"
-        android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp"
-        android:text="@string/desktop_mode" android:textColor="@color/orsted_text" android:layout_marginTop="8dp"
-        app:useMaterialThemeColors="true" />
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/picker_footer" android:textColor="@color/orsted_text_secondary" android:textSize="11sp"
-        android:letterSpacing="0.12" android:layout_marginTop="32dp" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/telegramButton"
-        style="@style/Widget.Material3.Button.TextButton"
-        android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="52dp"
-        android:text="@string/telegram_label" android:layout_marginTop="8dp" />
+        android:text="@string/command_label" android:textSize="10sp" android:letterSpacing="0.18"
+        android:textColor="@color/orsted_text_secondary" android:layout_marginTop="16dp" android:layout_marginBottom="16dp" />
+    <com.google.android.material.card.MaterialCardView android:id="@+id/commandDeck" style="@style/OrstedCard"
+        android:layout_width="match_parent" android:layout_height="wrap_content" app:cardCornerRadius="24dp" app:strokeWidth="1dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="24dp">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/command_title"
+                android:textSize="25sp" android:fontFamily="sans-serif-condensed" android:textColor="@color/orsted_text" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/command_description"
+                android:textSize="12sp" android:lineSpacingExtra="4dp" android:layout_marginTop="8dp" android:layout_marginBottom="16dp" android:textColor="@color/orsted_text_secondary" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/homeThemeButton"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp"
+                android:text="@string/home_theme" app:cornerRadius="14dp" android:letterSpacing="0.04" />
+            <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/desktopModeSwitch"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp"
+                android:text="@string/desktop_mode" android:textColor="@color/orsted_text" android:layout_marginTop="12dp" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/comms_label"
+        android:textSize="10sp" android:letterSpacing="0.18" android:textColor="@color/orsted_text_secondary"
+        android:layout_marginTop="32dp" android:layout_marginBottom="16dp" />
+    <com.google.android.material.card.MaterialCardView android:id="@+id/telegramDeck" style="@style/OrstedCard"
+        android:layout_width="match_parent" android:layout_height="wrap_content" app:cardCornerRadius="24dp" app:strokeWidth="1dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="24dp">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/comms_title"
+                android:textSize="25sp" android:fontFamily="sans-serif-condensed" android:textColor="@color/orsted_text" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/comms_description"
+                android:textSize="12sp" android:lineSpacingExtra="4dp" android:textColor="@color/orsted_text_secondary" android:layout_marginTop="8dp" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/telegramButton"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp"
+                android:text="@string/telegram_label" android:layout_marginTop="20dp"
+                app:icon="@drawable/ic_telegram" app:iconGravity="textStart" app:iconPadding="10dp" app:cornerRadius="14dp" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/picker_footer"
+        android:gravity="center" android:textSize="10sp" android:letterSpacing="0.16" android:textColor="@color/orsted_text_secondary"
+        android:layout_marginTop="32dp" android:layout_marginBottom="8dp" />
 </LinearLayout>
 </ScrollView>

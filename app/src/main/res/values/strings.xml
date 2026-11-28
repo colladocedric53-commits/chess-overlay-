@@ -9,20 +9,32 @@
     <string name="blocked_title">Update Required</string>
     <string name="blocked_message">A new version of the APK is required. Please update to continue using Orsted.</string>
     <string name="blocked_exit">Exit</string>
-    <string name="picker_headline">The art of
-the next move.</string>
-    <string name="picker_subtitle">A considered space for a timeless game.
-Choose a board. Make it yours.</string>
+    <string name="picker_headline">READ THE BOARD.
+TAKE COMMAND.</string>
+    <string name="picker_subtitle">Chess analysis. Move evaluation.
+Your board, configured your way.</string>
     <string name="picker_chess_description">Open the Chess.com board</string>
     <string name="picker_lichess_description">Open the Lichess board</string>
-    <string name="picker_footer">PRECISION IN EVERY DETAIL</string>
+    <string name="picker_footer">ORSTED / CHESS COMMAND</string>
     <string name="home_theme">Choose home theme</string>
     <string name="home_theme_selected">Home theme · %1$s</string>
 
-    <string name="telegram_label">Telegram · @orstedph ↗</string>
+    <string name="telegram_label">@orstedph ↗</string>
     <string name="telegram_url" translatable="false">https://t.me/orstedph</string>
     <string name="telegram_unavailable">No app is available to open this link.</string>
-    <string name="atelier_edition">ATELIER / 01</string>
-    <string name="atelier_eyebrow">A DIFFERENT PERSPECTIVE</string>
-    <string name="atelier_platforms">YOUR BOARD, YOUR WORLD</string>
+    <string name="atelier_edition">KNIGHT / 01</string>
+    <string name="atelier_eyebrow">CHESS ANALYSIS OVERLAY</string>
+    <string name="atelier_platforms">01 / CHOOSE YOUR BOARD</string>
+    <string name="command_label">02 / COMMAND DECK</string>
+    <string name="command_title">CONFIGURE YOUR SETUP</string>
+    <string name="command_description">Set your colors. Choose your layout.
+Make this board your territory.</string>
+    <string name="comms_label">03 / DIRECT CHANNEL</string>
+    <string name="comms_title">STAY IN THE LOOP</string>
+    <string name="comms_description">Connect with Orsted on Telegram.</string>
+    <string name="theme_heading">CHOOSE YOUR COLORS</string>
+    <string name="theme_caption">Seven palettes. One command center.</string>
+    <string name="theme_selected">%1$s · SELECTED</string>
+    <string name="theme_preview_label">BOARD / PREVIEW</string>
+    <string name="theme_close">BACK TO COMMAND</string>
 </resources>

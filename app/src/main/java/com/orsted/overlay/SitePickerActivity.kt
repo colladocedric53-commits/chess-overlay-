@@ -11,7 +11,12 @@ import android.view.ViewGroup
 import android.view.animation.LinearInterpolator
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import android.graphics.Typeface
+import android.view.Gravity
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import android.content.Intent
@@ -35,6 +40,7 @@ class SitePickerActivity : AppCompatActivity() {
 
     private lateinit var sharedPrefs: SharedPreferences
 
+    private var themeDialog: BottomSheetDialog? = null
     private val ambientAnimators = mutableListOf<ObjectAnimator>()
     private data class HomeTheme(val name: String, val accent: String, val bg: String,
                                  val surface: String, val text: String, val muted: String)
@@ -58,16 +64,8 @@ class SitePickerActivity : AppCompatActivity() {
         val lichessCard = findViewById<CardView>(R.id.lichessCard)
         val desktopModeSwitch = findViewById<SwitchMaterial>(R.id.desktopModeSwitch)
 
-        applyHomeTheme(sharedPrefs.getInt("home_theme", 1).coerceIn(homeThemes.indices))
-        findViewById<MaterialButton>(R.id.homeThemeButton).setOnClickListener {
-            val selected = sharedPrefs.getInt("home_theme", 1).coerceIn(homeThemes.indices)
-            AlertDialog.Builder(this).setTitle(R.string.home_theme)
-                .setSingleChoiceItems(homeThemes.map { it.name }.toTypedArray(), selected) { dialog, index ->
-                    sharedPrefs.edit().putInt("home_theme", index).apply()
-                    applyHomeTheme(index)
-                    dialog.dismiss()
-                }.setNegativeButton(android.R.string.cancel, null).show()
-        }
+        applyHomeTheme(sharedPrefs.getInt("home_theme", 0).coerceIn(homeThemes.indices))
+        findViewById<MaterialButton>(R.id.homeThemeButton).setOnClickListener { showHomeThemes() }
         findViewById<MaterialButton>(R.id.telegramButton).setOnClickListener {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.telegram_url))))
@@ -84,7 +82,7 @@ class SitePickerActivity : AppCompatActivity() {
             motionAllowed()) {
             listOf<View>(findViewById(R.id.heroPiece), findViewById(R.id.pickerTitle),
                 findViewById(R.id.pickerSubtitle), chessComCard, lichessCard,
-                desktopModeSwitch).forEachIndexed { index, view ->
+                findViewById(R.id.commandDeck), findViewById(R.id.telegramDeck)).forEachIndexed { index, view ->
                 view.alpha = 0f
                 view.translationY = 20f * resources.displayMetrics.density
                 view.animate().alpha(1f).translationY(0f)
@@ -170,11 +168,7 @@ class SitePickerActivity : AppCompatActivity() {
             }
             if (view is MaterialCardView) {
                 view.setCardBackgroundColor(surface)
-                view.getChildAt(0)?.background = GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR, intArrayOf(
-                        Color.rgb((Color.red(surface) * 0.88f + Color.red(accent) * 0.12f).toInt(),
-                            (Color.green(surface) * 0.88f + Color.green(accent) * 0.12f).toInt(),
-                            (Color.blue(surface) * 0.88f + Color.blue(accent) * 0.12f).toInt()), surface))
+                view.getChildAt(0)?.background = CommandPanelDrawable(surface, accent)
                 view.strokeColor = Color.argb(90, Color.red(accent), Color.green(accent), Color.blue(accent))
                 view.rippleColor = ColorStateList.valueOf(Color.argb(35, Color.red(accent), Color.green(accent), Color.blue(accent)))
             }
@@ -195,7 +189,125 @@ class SitePickerActivity : AppCompatActivity() {
             backgroundTintList = ColorStateList.valueOf(accent)
             setTextColor(if (index == 6) Color.WHITE else Color.parseColor("#091711"))
         }
-        findViewById<MaterialButton>(R.id.telegramButton).setTextColor(accent)
+        findViewById<MaterialButton>(R.id.telegramButton).apply {
+            setTextColor(accent)
+            iconTint = ColorStateList.valueOf(accent)
+            strokeColor = ColorStateList.valueOf(Color.argb(120, Color.red(accent), Color.green(accent), Color.blue(accent)))
+            backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+        }
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun showHomeThemes() {
+        if (themeDialog?.isShowing == true) return
+        val selected = sharedPrefs.getInt("home_theme", 0).coerceIn(homeThemes.indices)
+        val palette = homeThemes[selected]
+        val bg = Color.parseColor(palette.bg)
+        val fg = Color.parseColor(palette.text)
+        val muted = Color.parseColor(palette.muted)
+        val accent = Color.parseColor(palette.accent)
+        val dialog = BottomSheetDialog(this)
+        themeDialog = dialog
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(16), dp(24), dp(24))
+            background = GradientDrawable().apply {
+                colors = intArrayOf(Color.parseColor(palette.surface), bg)
+                orientation = GradientDrawable.Orientation.TL_BR
+                cornerRadii = floatArrayOf(dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat(), 0f, 0f, 0f, 0f)
+                setStroke(dp(1), Color.argb(75, Color.red(accent), Color.green(accent), Color.blue(accent)))
+            }
+        }
+        fun text(label: String, size: Float, color: Int) = TextView(this).apply {
+            this.text = label
+            textSize = size
+            setTextColor(color)
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        content.addView(View(this).apply {
+            background = GradientDrawable().apply { setColor(accent); cornerRadius = dp(4).toFloat() }
+        }, LinearLayout.LayoutParams(dp(38), dp(3)).apply { gravity = Gravity.CENTER; bottomMargin = dp(16) })
+        content.addView(text(getString(R.string.theme_heading), 25f, fg).apply {
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        })
+        content.addView(text(getString(R.string.theme_caption), 12f, muted))
+        val rows = mutableListOf<View>()
+        homeThemes.forEachIndexed { index, theme ->
+            val a = Color.parseColor(theme.accent)
+            val surface = Color.parseColor(theme.surface)
+            val row = MaterialCardView(this).apply {
+                radius = dp(18).toFloat()
+                cardElevation = 0f
+                setCardBackgroundColor(surface)
+                strokeWidth = dp(if (selected == index) 2 else 1)
+                strokeColor = if (selected == index) a else Color.argb(65, Color.red(a), Color.green(a), Color.blue(a))
+                isClickable = true
+                isFocusable = true
+                contentDescription = if (index == selected) getString(R.string.theme_selected, theme.name) else theme.name
+            }
+            val inner = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = CommandPanelDrawable(surface, a)
+                minimumHeight = dp(90)
+            }
+            // Actual palette swatches, not an unstyled radio-button list.
+            val swatches = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+            listOf(theme.accent, theme.bg, theme.muted).forEach { color ->
+                swatches.addView(View(this).apply {
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor(color)); cornerRadius = dp(3).toFloat()
+                    }
+                }, LinearLayout.LayoutParams(dp(30), dp(12)).apply { bottomMargin = dp(3) })
+            }
+            inner.addView(swatches, LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.WRAP_CONTENT))
+            val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            labels.addView(text(theme.name, 18f, Color.parseColor(theme.text)).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
+            labels.addView(text(if (index == selected) getString(R.string.theme_selected, "●") else getString(R.string.theme_preview_label), 9f, Color.parseColor(theme.muted)))
+            inner.addView(labels, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            inner.addView(text(if (index == selected) "◆" else "↗", 22f, a).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+            row.addView(inner)
+            content.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+            rows.add(row)
+            row.setOnClickListener {
+                sharedPrefs.edit().putInt("home_theme", index).apply()
+                applyHomeTheme(index)
+                dialog.dismiss()
+            }
+        }
+        content.addView(MaterialButton(this).apply {
+            setText(R.string.theme_close)
+            setTextColor(if (selected == 6) Color.WHITE else Color.parseColor("#091711"))
+            backgroundTintList = ColorStateList.valueOf(accent)
+            cornerRadius = dp(14)
+            setOnClickListener { dialog.dismiss() }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(content) }
+        dialog.setContentView(scroll)
+        dialog.setOnShowListener {
+            val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            sheet?.setBackgroundColor(Color.TRANSPARENT)
+            sheet?.layoutParams = sheet?.layoutParams?.apply { height = (resources.displayMetrics.heightPixels * .86f).toInt() }
+            dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            dialog.behavior.skipCollapsed = true
+            dialog.window?.setDimAmount(.72f)
+            if (motionAllowed()) {
+                rows.forEachIndexed { i, view ->
+                    view.alpha = 0f
+                    view.translationY = dp(18).toFloat()
+                    view.animate().alpha(1f).translationY(0f).setDuration(340L)
+                        .setStartDelay(i * 35L).setInterpolator(DecelerateInterpolator()).start()
+                }
+            }
+        }
+        dialog.setOnDismissListener { themeDialog = null }
+        dialog.show()
+    }
+
+    override fun onDestroy() {
+        themeDialog?.dismiss()
+        super.onDestroy()
     }
 
     private fun saveSelection(site: String, isDesktop: Boolean) {
