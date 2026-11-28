@@ -15,4 +15,10 @@ A better experience.</string>
     <string name="picker_chess_description">Open the Chess.com board</string>
     <string name="picker_lichess_description">Open the Lichess board</string>
     <string name="picker_footer">CRAFTED FOR THE BOARD</string>
+    <string name="home_theme">Choose home theme</string>
+    <string name="home_theme_selected">Home theme · %1$s</string>
+    <string name="home_motion">Ambient motion</string>
+    <string name="telegram_label">Telegram · @orstedph ↗</string>
+    <string name="telegram_url" translatable="false">https://t.me/orstedph</string>
+    <string name="telegram_unavailable">No app is available to open this link.</string>
 </resources>

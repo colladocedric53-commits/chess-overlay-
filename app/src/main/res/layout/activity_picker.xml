@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView android:id="@+id/pickerRoot" xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:fillViewport="true" android:background="@drawable/picker_background">
 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
     android:orientation="vertical" android:padding="28dp" android:gravity="center_vertical">
+    <TextView android:id="@+id/heroPiece" android:layout_width="72dp" android:layout_height="80dp"
+        android:gravity="center" android:text="♞" android:textSize="60sp" android:textColor="@color/orsted_primary"
+        android:importantForAccessibility="no" android:layout_marginBottom="12dp" />
     <TextView android:id="@+id/brandMark" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:text="♞  O R S T E D" android:textColor="@color/orsted_primary" android:textSize="18sp"
-        android:fontFamily="sans-serif-medium" android:layout_marginBottom="40dp" />
+        android:fontFamily="sans-serif-medium" android:layout_marginBottom="24dp" />
     <TextView android:id="@+id/pickerTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:text="@string/picker_headline" android:textColor="@color/orsted_text" android:textSize="36sp"
         android:fontFamily="sans-serif-light" android:lineSpacingExtra="2dp" />
@@ -40,6 +43,12 @@
             <TextView android:layout_width="24dp" android:layout_height="wrap_content" android:text="›" android:textSize="28sp" android:textColor="@color/orsted_primary" android:importantForAccessibility="no" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
+    <com.google.android.material.button.MaterialButton android:id="@+id/homeThemeButton"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="52dp"
+        android:text="@string/home_theme" android:layout_marginTop="8dp" />
+    <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/homeMotionSwitch"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="52dp"
+        android:text="@string/home_motion" />
     <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/desktopModeSwitch"
         android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp"
         android:text="@string/desktop_mode" android:textColor="@color/orsted_text" android:layout_marginTop="8dp"
@@ -47,5 +56,9 @@
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
         android:text="@string/picker_footer" android:textColor="@color/orsted_text_secondary" android:textSize="11sp"
         android:letterSpacing="0.12" android:layout_marginTop="32dp" />
+    <com.google.android.material.button.MaterialButton android:id="@+id/telegramButton"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="52dp"
+        android:text="@string/telegram_label" android:layout_marginTop="8dp" />
 </LinearLayout>
 </ScrollView>
