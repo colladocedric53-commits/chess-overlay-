@@ -20,6 +20,9 @@ jobs:
         java-version: '17'
         distribution: 'temurin'
 
+    - name: Check Android resources
+      run: python3 scripts/check_resources.py
+
     - name: Make gradlew executable
       run: chmod +x ./gradlew
 
