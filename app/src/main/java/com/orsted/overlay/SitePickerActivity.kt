@@ -68,13 +68,6 @@ class SitePickerActivity : AppCompatActivity() {
                     dialog.dismiss()
                 }.setNegativeButton(android.R.string.cancel, null).show()
         }
-        findViewById<SwitchMaterial>(R.id.homeMotionSwitch).apply {
-            isChecked = sharedPrefs.getBoolean("home_motion", true)
-            setOnCheckedChangeListener { _, enabled ->
-                sharedPrefs.edit().putBoolean("home_motion", enabled).apply()
-                if (enabled) startAmbientMotion() else stopAmbientMotion()
-            }
-        }
         findViewById<MaterialButton>(R.id.telegramButton).setOnClickListener {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.telegram_url))))
@@ -89,7 +82,7 @@ class SitePickerActivity : AppCompatActivity() {
         // Respect the system animator setting; stagger only on first creation.
         if (savedInstanceState == null &&
             motionAllowed()) {
-            listOf<View>(findViewById(R.id.brandMark), findViewById(R.id.pickerTitle),
+            listOf<View>(findViewById(R.id.heroPiece), findViewById(R.id.pickerTitle),
                 findViewById(R.id.pickerSubtitle), chessComCard, lichessCard,
                 desktopModeSwitch).forEachIndexed { index, view ->
                 view.alpha = 0f
@@ -114,8 +107,7 @@ class SitePickerActivity : AppCompatActivity() {
     }
 
     private fun motionAllowed(): Boolean =
-        sharedPrefs.getBoolean("home_motion", true) &&
-            Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f &&
+        Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f &&
             (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled())
 
     override fun onResume() {
@@ -131,13 +123,12 @@ class SitePickerActivity : AppCompatActivity() {
     private fun startAmbientMotion() {
         stopAmbientMotion()
         if (!motionAllowed()) return
-        // Only two small property animations. No particles, blur, timers or WebView work.
-        val piece = findViewById<View>(R.id.heroPiece)
-        ambientAnimators += ObjectAnimator.ofFloat(piece, View.ROTATION, -10f, 10f).apply {
-            duration = 4200L
+        // One phase animates the sculpture, etched orbit and floating highlights.
+        val piece = findViewById<ChessAtelierView>(R.id.heroPiece)
+        ambientAnimators += ObjectAnimator.ofFloat(piece, "phase", 0f, 1f).apply {
+            duration = 24000L
             repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
-            interpolator = DecelerateInterpolator()
+            interpolator = LinearInterpolator()
             start()
         }
         val brand = findViewById<View>(R.id.brandMark)
@@ -153,7 +144,7 @@ class SitePickerActivity : AppCompatActivity() {
     private fun stopAmbientMotion() {
         ambientAnimators.forEach { it.cancel() }
         ambientAnimators.clear()
-        findViewById<View>(R.id.heroPiece).rotation = 0f
+        findViewById<ChessAtelierView>(R.id.heroPiece).phase = 0f
         findViewById<View>(R.id.brandMark).alpha = 1f
     }
 
@@ -179,6 +170,11 @@ class SitePickerActivity : AppCompatActivity() {
             }
             if (view is MaterialCardView) {
                 view.setCardBackgroundColor(surface)
+                view.getChildAt(0)?.background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR, intArrayOf(
+                        Color.rgb((Color.red(surface) * 0.88f + Color.red(accent) * 0.12f).toInt(),
+                            (Color.green(surface) * 0.88f + Color.green(accent) * 0.12f).toInt(),
+                            (Color.blue(surface) * 0.88f + Color.blue(accent) * 0.12f).toInt()), surface))
                 view.strokeColor = Color.argb(90, Color.red(accent), Color.green(accent), Color.blue(accent))
                 view.rippleColor = ColorStateList.valueOf(Color.argb(35, Color.red(accent), Color.green(accent), Color.blue(accent)))
             }
@@ -191,6 +187,9 @@ class SitePickerActivity : AppCompatActivity() {
             if (view is ViewGroup) for (i in 0 until view.childCount) recolor(view.getChildAt(i))
         }
         recolor(root)
+        findViewById<ChessAtelierView>(R.id.heroPiece).setPalette(accent, text)
+        findViewById<TextView>(R.id.pickerTitle).setShadowLayer(18f, 0f, 4f,
+            Color.argb(24, Color.red(accent), Color.green(accent), Color.blue(accent)))
         findViewById<MaterialButton>(R.id.homeThemeButton).apply {
             this.text = getString(R.string.home_theme_selected, palette.name)
             backgroundTintList = ColorStateList.valueOf(accent)

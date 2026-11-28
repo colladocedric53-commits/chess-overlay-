@@ -837,6 +837,47 @@ function injectStyles() {
     @keyframes kc-dot-error { 0%, 100% { transform: scale(1); background: #777; } 50% { transform: scale(1.5); background: #e74c3c; } }
     .kc-dot-error-anim { animation: kc-dot-error 0.4s ease; }
     #orsted-chess-panel .kc-switch input:focus-visible + .kc-switch-track { outline: 2px solid var(--kc-primary); outline-offset: 3px; }
+    /* Atelier: precision-cut surfaces and editorial typography. */
+    #orsted-chess-panel { border-radius: 23px; border-color: var(--kc-border); max-width: calc(100vw - 24px); box-sizing: border-box;
+        background: radial-gradient(ellipse at 10% 0%, var(--kc-bg-2), transparent 65%), linear-gradient(145deg, var(--kc-bg-2), var(--kc-bg) 70%);
+        box-shadow: 0 28px 70px -18px rgba(0,0,0,.8), 0 8px 24px -8px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.16); }
+    #orsted-chess-panel::before { background: repeating-linear-gradient(135deg, transparent 0 24px, rgba(128,128,128,.025) 24px 25px); }
+    #orsted-chess-panel::after { left: 8%; right: 8%; opacity: .8; }
+    #orsted-chess-panel .kc-header { gap: 8px; min-height: 38px; }
+    #orsted-chess-panel .kc-logo { display: grid; place-items: center; width: 32px; height: 32px; font-size: 27px; animation: kc-sculpture 7s ease-in-out infinite; }
+    #orsted-chess-panel .kc-title { font-size: 11px; text-transform: uppercase; letter-spacing: .24em; animation: kc-shimmer 8s linear infinite; }
+    #orsted-chess-panel .kc-title-wrap { margin-right: auto; }
+    #orsted-chess-panel .kc-toggle-btn { flex-shrink: 0; width: 34px; height: 34px; }
+    #orsted-chess-panel .kc-content { width: 100%; scrollbar-width: thin; scrollbar-color: var(--kc-primary) transparent; padding: 0 2px 2px; }
+    #orsted-chess-panel .kc-content::-webkit-scrollbar { width: 3px; }
+    #orsted-chess-panel .kc-content::-webkit-scrollbar-thumb { border-radius: 4px; background: var(--kc-primary); }
+    #orsted-chess-panel .kc-atelier { position: relative; padding: 19px 14px 18px; margin: 2px 0 16px; border: 1px solid var(--kc-border); border-radius: 17px; overflow: hidden;
+        background: linear-gradient(120deg, var(--kc-glass), transparent); }
+    #orsted-chess-panel .kc-atelier::after { content: '♞'; position: absolute; font: 95px Georgia, serif; right: 2px; top: -10px; color: var(--kc-primary); opacity: .13; transform: rotate(-13deg); pointer-events: none; }
+    #orsted-chess-panel .kc-atelier-kicker { font-size: 8px; font-weight: 700; letter-spacing: .23em; opacity: .65; margin-bottom: 9px; }
+    #orsted-chess-panel .kc-atelier-title { font: 25px/1.1 Georgia, 'Times New Roman', serif; letter-spacing: -.035em; }
+    #orsted-chess-panel .kc-atelier-caption { margin-top: 8px; font-size: 9px; letter-spacing: .1em; opacity: .6; }
+    #orsted-chess-panel .kc-tabs { border-radius: 15px; padding: 5px; background: var(--kc-glass); gap: 4px; }
+    #orsted-chess-panel .kc-tab { min-height: 22px; display: grid; place-items: center; font-size: 10px; letter-spacing: .05em; border-radius: 10px; }
+    #orsted-chess-panel .kc-pane { padding: 3px 2px; gap: 14px; }
+    #orsted-chess-panel .kc-section-label { font-size: 8px; letter-spacing: .2em; margin-top: 5px; }
+    #orsted-chess-panel #kc-elo-display { font-size: 30px; letter-spacing: -.06em; }
+    #orsted-chess-panel .kc-switch { flex-basis: 44%; box-sizing: border-box; padding: 5px 3px; }
+    #orsted-chess-panel .kc-switch-label { font-size: 10px; letter-spacing: .025em; }
+    #orsted-chess-panel .kc-divider { margin-top: 18px; }
+    #orsted-chess-panel .kc-info { padding: 6px 2px; font-size: 10px; letter-spacing: .02em; }
+    #orsted-chess-panel .kc-body { padding: 4px 0; }
+    #orsted-chess-panel .kc-move-row { padding: 14px; border-radius: 16px; background: linear-gradient(120deg, var(--kc-glass), transparent); }
+    #orsted-chess-panel .kc-san { font-variant-numeric: tabular-nums; }
+    #orsted-chess-panel .kc-eval-badge { padding: 6px 10px; background: var(--kc-glass); letter-spacing: .04em; }
+    #orsted-chess-panel a { padding: 10px; border-radius: 12px; background: var(--kc-glass); border: 1px solid var(--kc-border); }
+    #kc-theme-modal .kc-modal-box { width: 310px; padding: 22px; border-radius: 26px; max-height: 82vh; overflow-y: auto; color: var(--kc-text); }
+    #kc-theme-modal .kc-modal-title { font: 28px Georgia, serif; letter-spacing: -.04em; text-align: left; margin-bottom: 20px; }
+    #kc-theme-modal .kc-theme-opt { text-align: left; padding: 15px 18px; letter-spacing: .04em; position: relative; }
+    #kc-theme-modal .kc-theme-opt::after { content: '↗'; float: right; opacity: .65; }
+    #kc-theme-modal .kc-theme-opt:focus-visible { outline: 2px solid var(--kc-primary); outline-offset: 2px; }
+    @keyframes kc-sculpture { 0%,100% { transform: rotate(-8deg) translateY(0); } 50% { transform: rotate(8deg) translateY(-2px); } }
+    @media (max-width: 360px) { #orsted-chess-panel .kc-atelier-title { font-size: 22px; } }
     @media (prefers-reduced-motion: reduce) {
         #orsted-chess-panel *, #orsted-chess-panel *::after, #kc-theme-modal *, #orsted-layer * { animation: none !important; transition: none !important; }
         #orsted-chess-panel, .kc-title, #kc-status, .kc-move-row, .kc-modal-box, .kc-status-dot::after, .kc-info::before { animation: none !important; }
@@ -865,7 +906,7 @@ function buildPanel() {
     panel.id = PANEL_ID;
     let html = '';
     html += '<div id="kc-header" class="kc-header"><span class="kc-title-wrap"><span class="kc-logo">&#9822;</span><strong class="kc-title" id="kc-title-text">orsted</strong></span><span id="kc-title-lock" style="display:none; font-size:9px; color:#f1c40f; font-weight:normal; margin-left:4px;">key</span><span id="kc-status-dot" class="kc-status-dot"></span><span id="kc-check-pop" class="kc-check-pop">ok</span><span id="kc-toggle" class="kc-toggle-btn">+</span></div>';
-    html += '<div id="kc-content" class="kc-content">';
+    html += '<div id="kc-content" class="kc-content"><div class="kc-atelier"><div class="kc-atelier-kicker">ORSTED / ATELIER 01</div><div class="kc-atelier-title">A different<br>perspective.</div><div class="kc-atelier-caption">PRECISION IN EVERY DETAIL</div></div>';
     html += '<div id="kc-tabs-container" class="kc-tabs" style="display:none;"><div id="kc-tab-feat" class="kc-tab active">Features</div><div id="kc-tab-theme" class="kc-tab">Theme</div><div id="kc-tab-acc" class="kc-tab">Account</div></div>';
     html += '<div id="kc-pane-feat" class="kc-pane">';
     html += '<div class="kc-section-label">Engine Strength</div>';
@@ -930,7 +971,7 @@ function buildPanel() {
         box.className = 'kc-modal-box';
         const mTitle = document.createElement('div');
         mTitle.className = 'kc-modal-title';
-        mTitle.textContent = 'Select Theme';
+        mTitle.textContent = 'Find your atmosphere.';
         box.appendChild(mTitle);
         const opts = [
             ['midnight', 'Midnight', '#1c1c1e', '#81b64c', false],
