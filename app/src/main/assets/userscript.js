@@ -11,7 +11,7 @@
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
-// @connect      chess-engine-2-66am.onrender.com
+// @connect      orsted-backend.onrender.com
 // @connect      cdn.jsdelivr.net
 // @require      https://cdn.jsdelivr.net/npm/chess.js@0.10.3/chess.min.js
 // @run-at       document-start
@@ -21,7 +21,7 @@
 if (window.orsted_started) return;
 window.orsted_started = true;
 const PANEL_ID = 'orsted-chess-panel';
-const SERVER_URL = 'https://chess-engine-2-66am.onrender.com';
+const SERVER_URL = 'https://orsted-backend.onrender.com';
 const SUPPORT_URL = 'https://t.me/orstedph';
 const CLIENT_VERSION = '1.0.24';
 const CACHE_MAX = 10;
@@ -88,6 +88,11 @@ let licenseKey = GM_getValue('orsted_key', '') || '';
 if (licenseKey.length > 50) { licenseKey = ''; GM_setValue('orsted_key', ''); }
 let hasSubmittedKey = false;
 let isKeyValid = false;
+let licenseSession = null;
+let refreshLicense = null;
+function hasLicenseAccess() {
+    return !!licenseSession && licenseSession.allowed();
+}
 let isDragging = false;
 let hasDragged = false;
 let dragStartX, dragStartY;
@@ -132,6 +137,115 @@ function orstedClearTimeout(id) {
         window.__orstedActiveIntervals = orstedPendingTimers.size;
     }
 }
+// Short, memory-only authorization leases. Persistent cache is never an unlock.
+function createLicenseSession(options) {
+    const { request, grant, revoke, schedule, cancel, now, monotonic } = options;
+    let generation = 0;
+    let currentKey = '';
+    let deadline = 0;
+    let monotonicDeadline = 0;
+    let refreshTimer = null;
+    let expiryTimer = null;
+    let requestTimer = null;
+    let authorized = false;
+    const REFRESH_MS = 60000;
+    const LEASE_MS = 75000;
+
+    function clearTimer(id) { if (id !== null) cancel(id); }
+    function clearTimers() {
+        clearTimer(refreshTimer); clearTimer(expiryTimer); clearTimer(requestTimer);
+        refreshTimer = expiryTimer = requestTimer = null;
+    }
+    function lock(message, detail = '') {
+        generation++;
+        clearTimers();
+        authorized = false;
+        deadline = monotonicDeadline = 0;
+        revoke(message, detail);
+    }
+    function allowed() {
+        if (authorized && (now() >= deadline || monotonic() >= monotonicDeadline)) {
+            lock('License check required.', 'Session expired. Tap Enter to validate.');
+        }
+        return authorized;
+    }
+    function validate(key, background = false) {
+        const sameKey = key === currentKey;
+        currentKey = key;
+        if (!background || !sameKey) lock('Validating key…');
+        clearTimer(refreshTimer);
+        clearTimer(requestTimer);
+        refreshTimer = requestTimer = null;
+        const token = ++generation;
+        if (!key) { lock('Enter key to start…'); return; }
+        const isCurrent = () => token === generation && key === currentKey;
+        function fail(message, detail = '', retry = false) {
+            if (!isCurrent()) return;
+            lock(message, detail);
+            if (retry) {
+                const retryGeneration = generation;
+                refreshTimer = schedule(() => {
+                    if (generation === retryGeneration) validate(currentKey);
+                }, 15000);
+            }
+        }
+        requestTimer = schedule(() => fail('Validation timed out.', 'Access paused. Retrying…', true), 16000);
+        function send(migrate) {
+            try {
+                request(key, migrate, response => {
+                    if (!isCurrent()) return;
+                    if (response.status === 403 && !migrate && options.canMigrate) {
+                        send(true);
+                        return;
+                    }
+                    if (response.status !== 200) {
+                        const messages = {
+                            401: ['Invalid or Expired.', 'Check your key.'],
+                            403: ['Locked to another device.', 'Contact support to reset.'],
+                            426: ['Update required.', 'Please update the app or script.'],
+                            429: ['Too many requests.', 'Wait before pressing Enter again.']
+                        };
+                        const message = messages[response.status] || ['License server unavailable.', 'Access paused. Retrying…'];
+                        fail(message[0], message[1], response.status >= 500);
+                        return;
+                    }
+                    let payload;
+                    try { payload = JSON.parse(response.responseText); } catch (e) {
+                        fail('Invalid validation response.', 'Access remains locked.'); return;
+                    }
+                    const expiry = typeof payload?.expires_at === 'string' ? Date.parse(payload.expires_at) : NaN;
+                    if (payload?.valid !== true || !Number.isFinite(expiry) || expiry <= now()) {
+                        fail('Invalid or Expired.', 'No valid license expiry returned.'); return;
+                    }
+                    clearTimers();
+                    // Invalidate duplicate callbacks from this completed request.
+                    generation++;
+                    authorized = true;
+                    const remaining = Math.min(LEASE_MS, expiry - now());
+                    deadline = now() + remaining;
+                    monotonicDeadline = monotonic() + remaining;
+                    const sessionGeneration = generation;
+                    expiryTimer = schedule(() => {
+                        // A background refresh does not extend the current lease
+                        // until a fresh, successful server response arrives.
+                        if (authorized) lock('License check required.', 'License expired or validation overdue.');
+                    }, remaining);
+                    if (remaining > REFRESH_MS) {
+                        refreshTimer = schedule(() => {
+                            if (generation === sessionGeneration) validate(currentKey, true);
+                        }, REFRESH_MS);
+                    }
+                    grant(payload, background);
+                }, () => fail('Network error.', 'Access paused. Retrying…', true));
+            } catch (e) {
+                fail('Network error.', 'Access paused. Retrying…', true);
+            }
+        }
+        send(false);
+    }
+    return { validate, allowed, stop: () => lock('License check required.', 'Resume to validate your key.') };
+}
+
 let engineInitInFlight = false;
 let goSeq = 0;
 let lastBestmoveSeq = 0;
@@ -1066,72 +1180,66 @@ function buildPanel() {
         const statusDotEl = document.getElementById('kc-status-dot');
         if (statusDotEl) { statusDotEl.style.background = '#777'; statusDotEl.style.boxShadow = 'none'; }
     };
-    const submitKey = () => {
-        licenseKey = licenseInput.value.trim();
-        if (licenseKey.length > 50) { updatePanel('Key is too long.', ''); return; }
-        GM_setValue('orsted_key', licenseKey);
-        fenCache.clear();
-        lastFen = '';
-        noMovesFen = '';
+    const revokeLicense = (message, detail) => {
         hasSubmittedKey = false;
+        hideAuthUI();
+        GM_setValue('orsted_valid_until', 0);
+        storedExpiryDate = '';
+        GM_setValue('orsted_expiry', '');
+        cancelDelayTimer();
         clearHighlights();
-        updatePanel('Validating key…', '');
-        const doRequest = (migrate) => {
-            const url = SERVER_URL + '/api/validate?key=' + encodeURIComponent(licenseKey) +
+        currentMoves = [];
+        fenCache.clear(); turboCache.clear();
+        lastFen = ''; noMovesFen = ''; lastPredictedFen = '';
+        predictionActive = false;
+        if (sfWorker) { try { sfWorker.postMessage('stop'); } catch (e) {} }
+        updatePanel(message, detail || '');
+    };
+    licenseSession = createLicenseSession({
+        now: () => Date.now(),
+        monotonic: () => performance.now(),
+        schedule: orstedTimeout,
+        cancel: orstedClearTimeout,
+        canMigrate: !!oldHwid,
+        revoke: revokeLicense,
+        grant: (payload, background) => {
+            hasSubmittedKey = true;
+            if (!background || !isKeyValid) showAuthUI();
+            storedExpiryDate = payload.expires_at;
+            GM_setValue('orsted_expiry', storedExpiryDate);
+            // Deliberately do not persist an offline authorization deadline.
+            GM_setValue('orsted_valid_until', 0);
+            updateExpiryUI(storedExpiryDate);
+            if (!background) {
+                updatePanel('Key Validated.', '');
+                flashLicenseStatus('success');
+            }
+            if (!tickRunning) tick();
+        },
+        request: (key, migrate, onload, onerror) => {
+            const url = SERVER_URL + '/api/validate?key=' + encodeURIComponent(key) +
                 '&hwid=' + encodeURIComponent(deviceHwid) +
                 '&ver=' + encodeURIComponent(CLIENT_VERSION) +
                 (migrate ? '&migrate=1' : '');
             GM_xmlhttpRequest({
-                method: "GET",
-                url: url,
-                timeout: 15000,
-                onload: function (response) {
-                    if (response.status === 401) {
-                        hasSubmittedKey = false;
-                        hideAuthUI();
-                        GM_setValue('orsted_valid_until', 0);
-                        updatePanel('Invalid or Expired.', 'Check your key.');
-                        flashLicenseStatus('error');
-                    }
-                    else if (response.status === 403) {
-                        if (!migrate && oldHwid) {
-                            doRequest(true);
-                            return;
-                        }
-                        hasSubmittedKey = false;
-                        hideAuthUI();
-                        updatePanel('Locked to another device.', 'Contact support to reset.');
-                        flashLicenseStatus('error');
-                    }
-                    else if (response.status === 426) {
-                        hasSubmittedKey = false;
-                        hideAuthUI();
-                        updatePanel('Update required.', 'Please update the script from DM.');
-                    }
-                    else if (response.status === 200) {
-                        hasSubmittedKey = true;
-                        showAuthUI();
-                        updatePanel('Key Validated.', '');
-                        flashLicenseStatus('success');
-                        GM_setValue('orsted_valid_until', Date.now() + (24 * 60 * 60 * 1000));
-                        try {
-                            const resData = JSON.parse(response.responseText);
-                            if (resData.expires_at) {
-                                storedExpiryDate = resData.expires_at;
-                                GM_setValue('orsted_expiry', storedExpiryDate);
-                                updateExpiryUI(storedExpiryDate);
-                            }
-                        } catch (e) {}
-                        tick();
-                    }
-                    else { updatePanel('Server error (' + response.status + ')', ''); }
-                },
-                onerror: function () { updatePanel('Network error.', 'Check internet.'); },
-                ontimeout: function () { updatePanel('Timeout.', 'Server waking up. Tap Enter.'); }
+                method: 'GET', url, timeout: 15000,
+                headers: { 'Cache-Control': 'no-cache' },
+                onload, onerror, ontimeout: onerror
             });
-        };
-        doRequest(false);
+        }
+    });
+    const submitKey = () => {
+        const nextKey = licenseInput.value.trim();
+        if (nextKey.length > 50) {
+            licenseSession.stop();
+            updatePanel('Key is too long.', '');
+            return;
+        }
+        licenseKey = nextKey;
+        GM_setValue('orsted_key', licenseKey);
+        licenseSession.validate(licenseKey);
     };
+    refreshLicense = () => licenseSession.validate(licenseKey);
     enterBtn.addEventListener('click', submitKey);
     licenseInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') submitKey(); });
     pasteBtn.addEventListener('click', async () => {
@@ -1141,6 +1249,7 @@ function buildPanel() {
         } catch (err) { alert("Failed to read clipboard."); }
     });
     clearBtn.addEventListener('click', () => {
+        licenseSession.stop();
         licenseInput.value = ''; licenseKey = ''; GM_setValue('orsted_key', '');
         GM_setValue('orsted_valid_until', 0);
         GM_setValue('orsted_expiry', '');
@@ -1239,17 +1348,10 @@ function buildPanel() {
         }
     });
 
-    const validUntil = GM_getValue('orsted_valid_until', 0);
-    if (!licenseKey) {
-        hideAuthUI();
-    } else if (validUntil > Date.now()) {
-        showAuthUI(); updatePanel('Key Cached.', '');
-        if (storedExpiryDate) updateExpiryUI(storedExpiryDate);
-        hasSubmittedKey = true;
-        tick();
-    } else {
-        submitKey();
-    }
+    // Always validate saved keys online. Ignore old 24-hour cached approvals.
+    GM_setValue('orsted_valid_until', 0);
+    if (!licenseKey) revokeLicense('Enter key to start…', '');
+    else refreshLicense();
 }
 function flashLicenseStatus(kind) {
     if (!panel) return;
@@ -1608,6 +1710,7 @@ function setupVisualLayer(boardElement) {
 }
 let lastDrawnMove = "";
 function drawHighlights(moves, isFlipped, boardElement, fen) {
+    if (!hasLicenseAccess()) return;
     if (moves.length === 0 || !moves[0].move) return;
     const currentMove = moves[0].move + isFlipped;
     if (currentMove === lastDrawnMove) return;
@@ -2038,7 +2141,7 @@ async function predictOpponentMove(oppFen, oppTurn) {
     const curMovetime = useBulletMode ? BULLET_MOVETIME_MS : ARROW_MOVETIME_MS;
     const curPredictMt = useBulletMode ? 60 : 150;
     if (!useTurbo) return;
-    if (!hasSubmittedKey) return;
+    if (!hasLicenseAccess()) return;
     if (!sfReady || !sfWorker) return;
     if (inFlight) return;
     if (predictionActive) return;
@@ -2084,7 +2187,7 @@ async function predictOpponentMove(oppFen, oppTurn) {
     }
 }
 async function analyzeFen(fen, turn, userColor, isFlipped, boardElement) {
-    if (!hasSubmittedKey) return;
+    if (!hasLicenseAccess()) return;
     if (!fen) return;
     const cacheKey = fen + "_" + targetElo;
     if (cacheKey === lastFen && (currentMoves.length || inFlight || noMovesFen === cacheKey)) return;
@@ -2132,6 +2235,8 @@ async function analyzeFen(fen, turn, userColor, isFlipped, boardElement) {
         inFlight = false;
     }
 
+    // Recheck authorization after asynchronous engine work.
+    if (!hasLicenseAccess()) return;
     // A board change during search invalidates its UI result.
     if (lastFen !== cacheKey || !wasMyTurnLastTick) return;
 
@@ -2195,10 +2300,11 @@ async function analyzeFen(fen, turn, userColor, isFlipped, boardElement) {
     }
 }
 function renderResult(moves, turn, isFlipped, boardElement, fen, positionEval) {
-    if (!panel) return;
+    if (!panel || !hasLicenseAccess()) return;
     const delayMs = getHumanDelay();
     const executeRender = () => {
         activeDelayTimer = null;
+        if (!hasLicenseAccess()) return;
         const bData = readBoardDispatch();
         if (!bData) return;
         const currentFen = gridToFen(bData.grid, bData.turn);
@@ -2275,6 +2381,7 @@ function tick(force) {
     }
     if (!tickRunning) tickRunning = true;
     try {
+        if (!hasLicenseAccess()) return;
         const site = detectSite();
         if (!site) return;
         if (hasSubmittedKey) kickEngine();
@@ -2380,6 +2487,7 @@ window.addEventListener('beforeunload', () => {
     teardownMoveListObserver();
 });
 window.addEventListener('pagehide', () => {
+    if (licenseSession) licenseSession.stop();
     tickRunning = false;
     cancelDelayTimer();
     teardownEngine();
@@ -2390,6 +2498,7 @@ window.addEventListener('pagehide', () => {
 });
 window.addEventListener('pageshow', (e) => {
     if (!e.persisted) return;
+    if (refreshLicense) refreshLicense();
     if (audioCtx && audioCtx.state === 'suspended' && !useSmoothMode) {
         audioCtx.resume().catch(() => {});
     }
@@ -2406,10 +2515,12 @@ window.addEventListener('pageshow', (e) => {
 });
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+        if (licenseSession) licenseSession.stop();
         if (audioCtx && audioCtx.state === 'running') {
             audioCtx.suspend().catch(() => {});
         }
     } else {
+        if (refreshLicense) refreshLicense();
         if (audioCtx && audioCtx.state === 'suspended' && !useSmoothMode) {
             audioCtx.resume().catch(() => {});
         }

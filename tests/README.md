@@ -29,3 +29,25 @@ Bullet now uses an 80ms requested search budget and MultiPV 2. This is not an
 especially on mobile. Bullet prioritizes the top engine line and bypasses Elo
 humanization; normal mode retains it. A future modern engine migration needs
 separate Android WebView compatibility and licensing verification.
+
+## License-session checks
+
+```
+node --test tests/license-session.test.cjs
+```
+
+The license controller is tested with a fake clock and mocked requests: startup
+must validate online; deletion is detected on a 60-second heartbeat; sessions
+expire after at most 75 seconds without renewal and never past `expires_at`.
+Network failures lock access and retry after 15 seconds. Expired or malformed
+responses, stale callbacks, and legacy migration failures never unlock access.
+Expiry is checked at use time too, so throttled browser timers cannot authorize
+new rendering after a deadline. Persistent `orsted_valid_until` is ignored and
+cleared. Missing/deleted keys must produce a 401 response from the backend.
+
+On-device/server tests still needed: delete or deactivate a test license while
+open, shorten its expiry, disconnect/reconnect the network, and background/restore
+the app. Test both userscript and APK installations. Older installed builds keep
+their old behavior until updated. Client-side checks in a distributed userscript
+are not tamper-proof DRM; protecting against modified clients requires trusted
+server-side execution, not just local flags.
