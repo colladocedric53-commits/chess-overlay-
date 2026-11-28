@@ -3,8 +3,10 @@ package com.orsted.overlay
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
-import android.view.animation.AlphaAnimation
-import android.widget.Toast
+import android.animation.ValueAnimator
+import android.os.Build
+import android.view.View
+import android.view.animation.DecelerateInterpolator
 import androidx.appcompat.app.AppCompatActivity
 import androidx.cardview.widget.CardView
 import com.google.android.material.switchmaterial.SwitchMaterial
@@ -32,13 +34,19 @@ class SitePickerActivity : AppCompatActivity() {
         val currentDesktop = sharedPrefs.getBoolean(KEY_DESKTOP, false)
         desktopModeSwitch.isChecked = currentDesktop
 
-        val fadeIn = AlphaAnimation(0f, 1f).apply {
-            duration = 500
-            fillAfter = true
+        // Respect the system animator setting; stagger only on first creation.
+        if (savedInstanceState == null &&
+            (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled())) {
+            listOf<View>(findViewById(R.id.brandMark), findViewById(R.id.pickerTitle),
+                findViewById(R.id.pickerSubtitle), chessComCard, lichessCard,
+                desktopModeSwitch).forEachIndexed { index, view ->
+                view.alpha = 0f
+                view.translationY = 20f * resources.displayMetrics.density
+                view.animate().alpha(1f).translationY(0f)
+                    .setStartDelay(index * 65L).setDuration(450L)
+                    .setInterpolator(DecelerateInterpolator()).start()
+            }
         }
-
-        chessComCard.startAnimation(fadeIn)
-        lichessCard.startAnimation(fadeIn)
 
         chessComCard.setOnClickListener {
             saveSelection("chess.com", desktopModeSwitch.isChecked)

@@ -9,4 +9,11 @@
     <string name="blocked_title">Update Required</string>
     <string name="blocked_message">A new version of the APK is required. Please update to continue using Orsted.</string>
     <string name="blocked_exit">Exit</string>
+    <string name="picker_headline">Your next move.
+A better experience.</string>
+    <string name="picker_subtitle">Choose your board and settle into the game.</string>
+    <string name="picker_chess_description">Open the Chess.com board</string>
+    <string name="picker_lichess_description">Open the Lichess board</string>
+    <string name="desktop_mode">Desktop layout</string>
+    <string name="picker_footer">CRAFTED FOR THE BOARD</string>
 </resources>
