@@ -11,7 +11,7 @@
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
-// @connect      chess-engine-2-66am.onrender.com
+// @connect      orsted-backend.onrender.com
 // @connect      cdn.jsdelivr.net
 // @require      https://cdn.jsdelivr.net/npm/chess.js@0.10.3/chess.min.js
 // @run-at       document-start
@@ -21,7 +21,7 @@
 if (window.orsted_started) return;
 window.orsted_started = true;
 const PANEL_ID = 'orsted-chess-panel';
-const SERVER_URL = 'https://chess-engine-2-66am.onrender.com';
+const SERVER_URL = 'https://orsted-backend.onrender.com';
 const SUPPORT_URL = 'https://t.me/orstedph';
 const CLIENT_VERSION = '1.0.24';
 const CACHE_MAX = 10;
