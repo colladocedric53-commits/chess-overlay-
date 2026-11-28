@@ -86,9 +86,8 @@ let useLiteMode = GM_getValue('orsted_lite', false);
 let storedExpiryDate = GM_getValue('orsted_expiry', '');
 let licenseKey = GM_getValue('orsted_key', '') || '';
 if (licenseKey.length > 50) { licenseKey = ''; GM_setValue('orsted_key', ''); }
-// TEMPORARY BYPASS FOR TESTING
-let hasSubmittedKey = true; 
-let isKeyValid = true;
+let hasSubmittedKey = false;
+let isKeyValid = false;
 let isDragging = false;
 let hasDragged = false;
 let dragStartX, dragStartY;
@@ -1240,11 +1239,17 @@ function buildPanel() {
         }
     });
 
-    // TEMPORARY BYPASS: Skip license validation, open features directly
-    showAuthUI();
-    updatePanel('Bypass Active.', '');
-    hasSubmittedKey = true;
-    tick();
+    const validUntil = GM_getValue('orsted_valid_until', 0);
+    if (!licenseKey) {
+        hideAuthUI();
+    } else if (validUntil > Date.now()) {
+        showAuthUI(); updatePanel('Key Cached.', '');
+        if (storedExpiryDate) updateExpiryUI(storedExpiryDate);
+        hasSubmittedKey = true;
+        tick();
+    } else {
+        submitKey();
+    }
 }
 function flashLicenseStatus(kind) {
     if (!panel) return;
