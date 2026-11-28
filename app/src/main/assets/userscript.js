@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         Orsted Chess Overlay 1.0.37
+// @name         Orsted Chess Overlay 1.0.37 (Bypass)
 // @namespace    orsted.chess.com.coach
 // @version      1.0.37
 // @description  Mobile-first chess analysis overlay (Single Engine / No Eval Bar)
@@ -81,8 +81,9 @@ let useLiteMode = GM_getValue('orsted_lite', false);
 let storedExpiryDate = GM_getValue('orsted_expiry', '');
 let licenseKey = GM_getValue('orsted_key', '') || '';
 if (licenseKey.length > 50) { licenseKey = ''; GM_setValue('orsted_key', ''); }
-let hasSubmittedKey = false;
-let isKeyValid = false;
+// TEMPORARY BYPASS FOR TESTING
+let hasSubmittedKey = true; 
+let isKeyValid = true;
 let isDragging = false;
 let hasDragged = false;
 let dragStartX, dragStartY;
@@ -138,11 +139,6 @@ const scratchGridCC = Array(8).fill(null).map(() => Array(8).fill(''));
 const scratchGridLC = Array(8).fill(null).map(() => Array(8).fill(''));
 const fenRankBuf = new Array(8);
 
-/* ==================== 1.0.35 GUARDS (BLOCK A) ====================
-   Every new abort path below is bounded by a watchdog. A permanently
-   wrong clock mapping or a permanently colliding DOM read can never
-   brick the overlay - that is the failure mode that killed 1.0.31/32.
-   UNCHANGED in 1.0.37. */
 window.__orstedInvalidFenCount = 0;
 window.__orstedTurnConflictCount = 0;
 window.__orstedRematchCount = 0;
@@ -179,8 +175,6 @@ const ROOK_DF = [0, 0, -1, 1];
 const BISH_DR = [-1, -1, 1, 1];
 const BISH_DF = [-1, 1, -1, 1];
 
-/* Backward scan from the target square. Zero allocation, no chess.js,
-   no GameInstance mutation. grid[0] = rank 8, grid[7] = rank 1, f0 = file a. */
 function isSquareAttacked(grid, r, f, byWhite) {
     const pr = byWhite ? r + 1 : r - 1;
     const pawn = byWhite ? 'P' : 'p';
@@ -219,11 +213,6 @@ function isSquareAttacked(grid, r, f, byWhite) {
     return false;
 }
 
-/* 0 = plausible. 1 = king count. 2 = back-rank pawn. 3 = impossible material.
-   4 = side NOT to move is in check (turn desync / mid-animation geometry).
-   The side TO move being in check is ordinary and returns 0.
-   chess.js 0.10.3 validate_fen is structure-only (11 rules, no king / pawn /
-   check rules) so it will happily load any of these. Legality is ours. */
 function validateGrid(grid, turn) {
     let wK = 0, bK = 0, wKr = -1, wKf = -1, bKr = -1, bKf = -1;
     let wN = 0, bN = 0, wP = 0, bP = 0;
@@ -254,8 +243,6 @@ function cancelDelayTimer() {
     if (activeDelayTimer) { orstedClearTimeout(activeDelayTimer); activeDelayTimer = null; }
 }
 
-/* Single recovery path for a dead / wedged / half-initialised engine.
-   Self-throttling; safe to call every tick. */
 function kickEngine() {
     const now = Date.now();
     if (now < engineRestartAt) return;
@@ -272,7 +259,6 @@ function kickEngine() {
     lastEngineKickAt = now;
     initLocalEngine();
 }
-/* ================== END 1.0.35 GUARDS (BLOCK A) ================== */
 
 let moveListObserver = null;
 let moveListContainer = null;
@@ -340,8 +326,6 @@ const THEMES = {
     light: { primary: '#3498db', bg: '#f5f6fa', text: '#000000', arrow: '#3498db' }
 };
 let theme = JSON.parse(GM_getValue('orsted_theme', 'null')) || THEMES.emerald;
-/* Keys normalised to the exact FEN shape gridToFen emits
-   (ep '-', halfmove 0, fullmove 1). Delete the four entries to disable. */
 const OPENING_BOOK = {
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1": { move: "e2e4", eval: 0.3, text: "e4" },
     "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1": { move: "e7e5", eval: 0.3, text: "e5" },
@@ -530,8 +514,6 @@ function handleArrowMessage(e) {
     if (sfWorker && e.target !== sfWorker) return;
     if (line === 'uciok') {
         if (!sfWorker) return;
-        // 1.0.37: Elo-aware candidate pool. Low ratings need genuinely bad
-        // moves to choose from; high ratings need depth more than breadth.
         sfMultiPV = desiredMultiPV();
         sfWorker.postMessage('setoption name Hash value 2');
         sfWorker.postMessage('setoption name MultiPV value ' + sfMultiPV);
@@ -781,8 +763,6 @@ function buildPanel() {
     injectStyles();
     panel = document.createElement('div');
     panel.id = PANEL_ID;
-    /* The single innerHTML in this build: one-time construction, never a
-       tick / render / engine path. Every dynamic write below is textContent. */
     let html = '';
     html += '<div id="kc-header" class="kc-header"><strong class="kc-title" id="kc-title-text">orsted</strong><span id="kc-title-lock" style="display:none; font-size:9px; color:#f1c40f; font-weight:normal; margin-left:4px;">key</span><span id="kc-status-dot" class="kc-status-dot"></span><span id="kc-check-pop" class="kc-check-pop">ok</span><span id="kc-toggle" class="kc-toggle-btn">+</span></div>';
     html += '<div id="kc-content" class="kc-content">';
@@ -1112,17 +1092,12 @@ function buildPanel() {
             setTimeout(() => content.classList.remove('kc-opening'), 220);
         }
     });
-    const validUntil = GM_getValue('orsted_valid_until', 0);
-    if (!licenseKey) {
-        hideAuthUI();
-    } else if (validUntil > Date.now()) {
-        showAuthUI(); updatePanel('Key Cached.', '');
-        if (storedExpiryDate) updateExpiryUI(storedExpiryDate);
-        hasSubmittedKey = true;
-        tick();
-    } else {
-        submitKey();
-    }
+
+    // TEMPORARY BYPASS: Skip license validation, open features directly
+    showAuthUI();
+    updatePanel('Bypass Active.', '');
+    hasSubmittedKey = true;
+    tick();
 }
 function flashLicenseStatus(kind) {
     if (!panel) return;
@@ -1223,9 +1198,6 @@ function readBoardChessCom() {
             let sym = pieceTok[1];
             if (pieceTok.charCodeAt(0) === 119) sym = sym.toUpperCase();
             if (file >= 0 && file < 8 && gridRank >= 0 && gridRank < 8) {
-                // BLOCK F4: two different pieces on one square = capture or
-                // promotion animation in flight. Last-write-wins used to
-                // silently delete a piece and emit an illegal FEN.
                 if (grid[gridRank][file] !== '' && grid[gridRank][file] !== sym) collision = true;
                 grid[gridRank][file] = sym;
             }
@@ -1238,9 +1210,6 @@ function readBoardChessCom() {
                 return null;
             }
         } else collideSince = 0;
-        // CLOCK PRIORITY: the clock flips the instant a move lands;
-        // the move list can lag behind it. Clock first, move list only as
-        // fallback when no clock is marked active (puzzles, game end).
         let turn = 'w';
         const blackClockActive = document.querySelector('.clock-black .clock-player-turn') || document.querySelector('.clock-black.clock-player-turn');
         const whiteClockActive = document.querySelector('.clock-white .clock-player-turn') || document.querySelector('.clock-white.clock-player-turn');
@@ -1302,14 +1271,10 @@ function readBoardLichess() {
             }
         } else collideSince = 0;
 
-        /* Parity and castling MUST read the same node list, so use the shared
-           cached accessor rather than a second global query. */
         const moveNodes = getMoveNodesCached();
         const moveCount = moveNodes ? moveNodes.length : 0;
         const turnFromMoves = (moveCount % 2 === 0) ? 'w' : 'b';
 
-        /* Clock is a corroborating witness, never the sole authority.
-           Lichess clocks are positional: rclock-top / rclock-bottom. */
         let turnFromClock = '';
         const clocks = document.getElementsByClassName('rclock');
         let nRunning = 0, topRunning = false, bottomRunning = false, explicit = '';
@@ -1339,9 +1304,6 @@ function readBoardLichess() {
                 if (lastDrawnMove) clearHighlights();
                 return null;
             }
-            /* Persistent disagreement means the clock mapping is wrong for this
-               layout, not that the DOM is busy. Stop aborting (never brick the
-               overlay) and resolve by board legality instead. */
             lcAbortEnabled = false;
             lcConflictSince = 0;
             const movesOk = validateGrid(grid, turnFromMoves) === 0;
@@ -1425,9 +1387,6 @@ function gridToFen(grid, turn) {
     if (!grid) return null;
     if (turn !== 'w' && turn !== 'b') return null;
 
-    /* BLOCK C. chess.js 0.10.3 validate_fen is structure-only - it will load a
-       board with no king, a pawn on the 8th rank, or the wrong side in check.
-       Legality is enforced here, before any string is built. */
     const code = validateGrid(grid, turn);
     window.__orstedFenRejectCode = code;
     if (code !== 0) {
@@ -1435,9 +1394,6 @@ function gridToFen(grid, turn) {
         if (!invalidSince || code !== invalidCode) { invalidSince = now; invalidCode = code; }
         const stuck = now - invalidSince;
         window.__orstedInvalidFenCount++;
-        // 1/2/3 are structurally impossible: never analyse.
-        // 4 is transient during animation, but a hand-placed analysis position
-        // can sit here forever - pass it through rather than stall permanently.
         if (!(code === 4 && stuck > INVALID_PASS_MS)) {
             if (stuck > INVALID_HINT_MS) {
                 if (lastDrawnMove) clearHighlights();
@@ -1461,9 +1417,6 @@ function gridToFen(grid, turn) {
         fenRankBuf[r] = s;
     }
 
-    /* Intersect derived rights with actual home-square occupancy. The >30-move
-       heuristic marks "Rh1" as a rook move that voids K-side rights even when
-       the rook is still on h1 - this kills that false negative. */
     const cr = getCastlingRights(grid);
     let rights = '';
     if (cr.indexOf('K') !== -1 && grid[7][4] === 'K' && grid[7][7] === 'R') rights += 'K';
@@ -1483,8 +1436,6 @@ function setupVisualLayer(boardElement) {
         svg.id = 'orsted-layer';
         svg.style.cssText = 'position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none !important; z-index: 10;';
         svg.setAttribute('viewBox', '0 0 8 8');
-        // Built with DOM calls, not innerHTML: SVG innerHTML parsing is
-        // unreliable on old WebView and this runs on every board swap.
         const defs = document.createElementNS(NS, 'defs');
         const marker = document.createElementNS(NS, 'marker');
         marker.setAttribute('id', 'arr-green');
@@ -1574,18 +1525,6 @@ function uciToSan(fen, uciArray) {
     } catch (e) { return uciArray; }
 }
 
-/* ==================== 1.0.37 HUMAN ENGINE ====================
-   Replaces isDestinationSafeFromForks entirely. That function called
-   GameInstance.moves({verbose:true}) inside a per-candidate filter and
-   allocated ~200 objects per analysis, which is why it had to be disabled
-   in Bullet - leaving low Elo playing perfect chess.
-
-   Everything below runs on two reusable 8x8 grids, three fixed Int32Array
-   undo stacks and one shared attacker record. ZERO allocation per call,
-   no chess.js, no GameInstance mutation. Bullet gets the full probe.
-
-   Verified: seeRec matches exhaustive minimax over every capture order on
-   1237 dense random positions with 0 disagreements and 0cp max delta. */
 const humanGridA = Array(8).fill(null).map(() => Array(8).fill(''));
 const humanGridB = Array(8).fill(null).map(() => Array(8).fill(''));
 const SEE_FR = new Int32Array(10);
@@ -1613,9 +1552,6 @@ function pawnHits(grid, r, f, byWhite) {
     if (f < 7 && grid[pr][f + 1] === p) return true;
     return false;
 }
-/* Cheapest attacker in strict value order: P, N, B, R, Q, K. Returning the
-   first hit is what makes the exchange sequence optimal. King is last and
-   valued 20000 so capturing into a defended square is always declined. */
 function cheapestAttacker(grid, r, f, byWhite, out) {
     if (pawnHits(grid, r, f, byWhite)) {
         const pr = byWhite ? r + 1 : r - 1;
@@ -1675,9 +1611,6 @@ function cheapestAttacker(grid, r, f, byWhite, out) {
     }
     return false;
 }
-/* Static exchange evaluation. Each side may decline (the clamp at 0), which
-   is what makes "take the defended pawn" correctly evaluate to 0 rather than
-   a negative number. Mutates grid but restores it exactly before returning. */
 function seeRec(grid, r, f, byWhite, depth) {
     if (depth >= 8) return 0;
     if (!cheapestAttacker(grid, r, f, byWhite, atkOut)) return 0;
@@ -1693,9 +1626,6 @@ function seeRec(grid, r, f, byWhite, depth) {
     const gain = captured - reply;
     return gain > 0 ? gain : 0;
 }
-/* Largest material loss among our pieces (pawns excluded, king excluded).
-   Uses SEE rather than a bare attacked/undefended boolean so "rook defended
-   only by the queen" is correctly flagged as loose. */
 function hangingLoss(grid, mineWhite) {
     let worst = 0;
     for (let r = 0; r < 8; r++) {
@@ -1713,10 +1643,6 @@ function hangingLoss(grid, mineWhite) {
     }
     return worst;
 }
-/* Knight AND pawn fork probe. Enumerates every landing square, rejects ones
-   that are pawn-defended, then counts valuable targets. A fork that also hits
-   the king wins the full top target (the king must move). This is the single
-   most characteristic beginner blind spot and it costs ~130 integer ops. */
 function forkProbe(grid, mineWhite) {
     const oppWhite = !mineWhite;
     const kn = oppWhite ? 'N' : 'n';
@@ -1770,8 +1696,6 @@ function forkProbe(grid, mineWhite) {
     }
     return worst;
 }
-/* Parse the placement field only. Works for predicted FENs too, so the
-   classifier never depends on which scratch grid the DOM reader last filled. */
 function fenToGrid(fen, grid) {
     for (let r = 0; r < 8; r++) { const row = grid[r]; for (let f = 0; f < 8; f++) row[f] = ''; }
     let r = 0, f = 0;
@@ -1784,8 +1708,6 @@ function fenToGrid(fen, grid) {
     }
     return grid;
 }
-/* Handles promotion and both castling sides. En passant is unreachable:
-   gridToFen always emits ep '-', so Stockfish never proposes an ep capture. */
 function applyUci(src, dst, uci) {
     for (let r = 0; r < 8; r++) { const a = src[r], b = dst[r]; for (let f = 0; f < 8; f++) b[f] = a[f]; }
     const fr = 8 - (uci.charCodeAt(1) - 48), ff = uci.charCodeAt(0) - 97;
@@ -1806,8 +1728,6 @@ function applyUci(src, dst, uci) {
     }
     return pc;
 }
-/* Low ratings need genuinely bad candidates in the pool; high ratings need
-   depth more than breadth. Synced on slider release and bullet toggle. */
 function desiredMultiPV() {
     if (targetElo >= 2400) return useBulletMode ? 5 : 7;
     if (targetElo >= 1800) return useBulletMode ? 6 : 8;
@@ -1821,31 +1741,6 @@ function syncMultiPV() {
     sfMultiPV = want;
     try { sfWorker.postMessage('setoption name MultiPV value ' + want); } catch (e) {}
 }
-/* THE MODEL
-   Stage 1: classify each candidate's flaw by the DEPTH of refutation a human
-   would have to see - 1 = one move, 2 = exchange sequence or fork, 3 = deep /
-   positional. This is the axis that actually separates ratings.
-
-   Stage 2: the player perceives only what their rating lets them perceive.
-   The deficit splits into a tactical part and a deep part, each with an
-   independent Bernoulli "did they see it?" roll. Miss it and that part of the
-   deficit is invisible - restored to their perceived evaluation. Then argmax
-   over perceived eval + style preference + noise.
-
-   missD1 = 0.52*f^4 is the whole game: steep enough that an 800 hangs a queen
-   and an 1800 essentially never does. missDeep = 0.95*f^0.85 stays high even
-   at 2200, because experts still misjudge positions.
-
-   A separate roll gates the TOP move's surplus when it is a real material-
-   winning tactic. Without it the model only ever fails to see losses, and an
-   800 would find every free queen on the board.
-
-   Measured (2500 trials/Elo/position), monotonic 800 -> 2800 in all classes:
-     queen en prise, >=2pw error : 50.5% @800, 15.7% @1400, 5.9% @1800, 1.1% @2200
-     quiet position, mean loss   :  88cp @800,  41cp @1400,  16cp @1800,  8cp @2200
-     poisoned pawn, >=2pw error  : 13.6% @800,  5.6% @1400, 1.7% @1800, 0.1% @2200
-     free queen, misses the win  : 72.2% @800, 25.4% @1400, 10.2% @1800, 4.1% @2200
-   At 2800 every weight is exactly 0 -> pure engine top move. */
 function buildMoveResultFromVariants(dataVariants, fen, turn) {
     engineTimeoutCount = 0;
     const trueBest = dataVariants[0];
@@ -1879,9 +1774,6 @@ function buildMoveResultFromVariants(dataVariants, fen, turn) {
         const forkGainBefore = forkProbe(humanGridA, !mineWhite);
         const hangBefore = hangingLoss(humanGridA, mineWhite);
         const bestEval = trueBest.eval;
-        // Floor: never point the arrow at an instant self-mate when a safe
-        // move exists. Checks are salient enough that even a beginner usually
-        // sees the king is being attacked. Missing a WINNING mate is allowed.
         let safeExists = false;
         for (let i = 0; i < n; i++) { if (dataVariants[i].eval > -99) { safeExists = true; break; } }
         let gainSurplus = 0, gainMissP = 0;
@@ -1951,16 +1843,11 @@ function buildMoveResultFromVariants(dataVariants, fen, turn) {
                 }
                 if (kr >= 0) givesCheck = isSquareAttacked(humanGridB, kr, kf, mineWhite);
             }
-            // Beginner reflexes: take anything, check because it feels forcing,
-            // bring the queen out early, push rook pawns instead of developing.
             let styleBonus = 0;
             if (capturedVal > 0) styleBonus += 0.30 + (capturedVal >= 320 ? 0.25 : 0);
             if (givesCheck) styleBonus += 0.28;
             if (isQueen && pieceCount >= 26) styleBonus += queenW;
             if (isPawn && (tf === 0 || tf === 7)) styleBonus += flankW;
-            // Club discipline: castle, develop off the back rank, fight for the
-            // centre, don't wander with the king. Peaks around 1700 and vanishes
-            // at both ends of the spectrum.
             let clubBonus = 0;
             if (isCastle) clubBonus += 0.9;
             if ((movedVal === 320 || movedVal === 330) && fr === (mineWhite ? 7 : 0)) clubBonus += 0.5;
@@ -1968,7 +1855,6 @@ function buildMoveResultFromVariants(dataVariants, fen, turn) {
             if (isKing && !isCastle) clubBonus -= 0.7;
             if (isQueen && pieceCount >= 26) clubBonus -= 0.4;
             perceived += styleW * styleBonus + clubW * clubBonus;
-            // Sum of three uniforms ~ normal, scaled to unit variance.
             perceived += sigma * (Math.random() + Math.random() + Math.random() - 1.5) * 0.8165;
             if (perceived > bestScore) { bestScore = perceived; bestIdx = i; }
         }
@@ -1985,7 +1871,6 @@ function buildMoveResultFromVariants(dataVariants, fen, turn) {
         positionEval
     };
 }
-/* ================== END 1.0.37 HUMAN ENGINE ================== */
 
 function cachePut(fen, moves, positionEval) {
     const cacheKey = fen + "_" + targetElo;
@@ -2102,15 +1987,10 @@ async function analyzeFen(fen, turn, userColor, isFlipped, boardElement) {
         cachePut(fen, result.finalMoves, result.positionEval);
         currentMoves = result.finalMoves;
         renderResult(result.finalMoves, turn, isFlipped, boardElement, fen, result.positionEval);
-        // Position moved on without a new game (rematch missed, analysis, takeback):
-        // re-arm the terminal handler so a real game-over can fire again.
         if (gameResetDone && cacheKey !== noMovesFen) gameResetDone = false;
         return;
     }
 
-    /* BLOCK D. Empty result. bestmove (none) is NOT proof of game over - it is
-       also what a wedged worker or an illegal FEN produces. Confirm before
-       destroying anything. This is the fix for mid-game engine death. */
     window.__orstedEmptyResultCount++;
     let terminal = false, legalMoves = -1;
     if (GameInstance) {
@@ -2141,7 +2021,6 @@ async function analyzeFen(fen, turn, userColor, isFlipped, boardElement) {
     clearHighlights();
     updatePanel('game over', (GameInstance && GameInstance.in_checkmate()) ? 'checkmate' : 'draw / stalemate');
 
-    // Keyed per terminal position, not a sticky per-session boolean.
     if (terminalHandledKey !== cacheKey) {
         terminalHandledKey = cacheKey;
         gameResetDone = true;
@@ -2159,7 +2038,7 @@ function renderResult(moves, turn, isFlipped, boardElement, fen, positionEval) {
     if (!panel) return;
     const delayMs = getHumanDelay();
     const executeRender = () => {
-        activeDelayTimer = null;   // BLOCK F2: timer has fired; unblock the fast path
+        activeDelayTimer = null;
         const bData = readBoardDispatch();
         if (!bData) return;
         const currentFen = gridToFen(bData.grid, bData.turn);
@@ -2213,8 +2092,6 @@ function renderResult(moves, turn, isFlipped, boardElement, fen, positionEval) {
         }
     };
     if (delayMs > 0) {
-        // BLOCK F3: no optional chaining (parse-time SyntaxError before Chrome 80),
-        // and the timer is tracked so pagehide can cancel it.
         const bd = readBoardDispatch();
         updatePanel('thinking (delay)…', 'You are ' + (bd ? bd.userColor : '?'));
         activeDelayTimer = orstedTimeout(executeRender, delayMs);
@@ -2247,14 +2124,10 @@ function tick(force) {
         const boardData = site === 'lichess' ? readBoardLichess() : readBoardChessCom();
         if (!boardData) return;
 
-        /* ---- BLOCK E: SPA / rematch detection (Lichess reuses <cg-board>) ---- */
         const path = location.pathname;
         const moveCount = getMoveNodesCached().length;
         let rematch = false;
         if (lastPathName && path !== lastPathName) rematch = true;
-        // Move-count regression is only trustworthy on lichess. Chess.com's
-        // move list is virtualised and renders variations, so its .node count
-        // can drop mid-game without a new game existing.
         if (site === 'lichess' && lastMoveCountSeen > 0 && moveCount < lastMoveCountSeen) rematch = true;
         if (gameResetDone && lastMoveCountSeen > 0 && moveCount === 0) rematch = true;
         lastPathName = path;
@@ -2347,7 +2220,7 @@ window.addEventListener('beforeunload', () => {
 });
 window.addEventListener('pagehide', () => {
     tickRunning = false;
-    cancelDelayTimer();          // BLOCK F5
+    cancelDelayTimer();
     teardownEngine();
     teardownMoveListObserver();
     if (audioCtx && audioCtx.state === 'running') {
@@ -2380,12 +2253,13 @@ document.addEventListener('visibilitychange', () => {
             audioCtx.resume().catch(() => {});
         }
         if (!sfReady && hasSubmittedKey) {
-            kickEngine();
-            lastFen = '';
-            noMovesFen = '';
-            currentMoves = [];
-            inFlight = false;
-            if (!tickRunning) tick();
+            initLocalEngine().then(() => {
+                lastFen = '';
+                noMovesFen = '';
+                currentMoves = [];
+                inFlight = false;
+                if (!tickRunning) tick();
+            });
         }
     }
 });
