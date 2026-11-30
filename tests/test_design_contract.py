@@ -34,6 +34,18 @@ class DesignContract(unittest.TestCase):
         self.assertNotIn('setSingleChoiceItems', activity)
         self.assertIn('|| THEMES.midnight;', script)
 
+    def test_home_entrance_has_viewport_and_lifecycle_guards(self):
+        activity = (ROOT / 'app/src/main/java/com/orsted/overlay/SitePickerActivity.kt').read_text()
+        animation = (ROOT / 'app/src/main/java/com/orsted/overlay/HomeEntranceAnimator.kt').read_text()
+        self.assertIn('savedInstanceState == null && motionAllowed() && !touchExploration', activity)
+        self.assertIn('homeEntrance?.finish()', activity)
+        self.assertIn('getGlobalVisibleRect', animation)
+        self.assertIn('pending.remove(view)', animation)
+        self.assertIn('removeOnScrollChangedListener', animation)
+        self.assertIn('firstDraw?.removeListener()', animation)
+        self.assertIn('.setDuration(360L)', animation)
+        self.assertIn('minOf(index * 26L, 208L)', animation)
+
 
 if __name__ == '__main__':
     unittest.main()

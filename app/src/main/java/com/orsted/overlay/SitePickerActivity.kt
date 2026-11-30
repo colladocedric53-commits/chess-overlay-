@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.provider.Settings
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityManager
 import android.view.animation.LinearInterpolator
 import android.widget.TextView
 import android.widget.Toast
@@ -41,6 +42,7 @@ class SitePickerActivity : AppCompatActivity() {
     private lateinit var sharedPrefs: SharedPreferences
 
     private var themeDialog: BottomSheetDialog? = null
+    private var homeEntrance: HomeEntranceAnimator? = null
     private val ambientAnimators = mutableListOf<ObjectAnimator>()
     private data class HomeTheme(val name: String, val accent: String, val bg: String,
                                  val surface: String, val text: String, val muted: String)
@@ -77,18 +79,12 @@ class SitePickerActivity : AppCompatActivity() {
         val currentDesktop = sharedPrefs.getBoolean(KEY_DESKTOP, false)
         desktopModeSwitch.isChecked = currentDesktop
 
-        // Respect the system animator setting; stagger only on first creation.
-        if (savedInstanceState == null &&
-            motionAllowed()) {
-            listOf<View>(findViewById(R.id.heroPiece), findViewById(R.id.pickerTitle),
-                findViewById(R.id.pickerSubtitle), chessComCard, lichessCard,
-                findViewById(R.id.commandDeck), findViewById(R.id.telegramDeck)).forEachIndexed { index, view ->
-                view.alpha = 0f
-                view.translationY = 20f * resources.displayMetrics.density
-                view.animate().alpha(1f).translationY(0f)
-                    .setStartDelay(index * 65L).setDuration(450L)
-                    .setInterpolator(DecelerateInterpolator()).start()
-            }
+        // Assemble every visible element quickly, with the lower sections revealing
+        // on their first scroll into view rather than animating unseen at launch.
+        val touchExploration = getSystemService(AccessibilityManager::class.java)
+            ?.isTouchExplorationEnabled == true
+        if (savedInstanceState == null && motionAllowed() && !touchExploration) {
+            homeEntrance = HomeEntranceAnimator(findViewById(R.id.pickerRoot)).also { it.prepare() }
         }
 
         chessComCard.setOnClickListener {
@@ -114,6 +110,7 @@ class SitePickerActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        homeEntrance?.finish()
         stopAmbientMotion()
         super.onPause()
     }
@@ -129,14 +126,7 @@ class SitePickerActivity : AppCompatActivity() {
             interpolator = LinearInterpolator()
             start()
         }
-        val brand = findViewById<View>(R.id.brandMark)
-        ambientAnimators += ObjectAnimator.ofFloat(brand, View.ALPHA, 1f, 0.65f).apply {
-            duration = 3200L
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
-            interpolator = LinearInterpolator()
-            start()
-        }
+
     }
 
     private fun stopAmbientMotion() {
@@ -306,6 +296,7 @@ class SitePickerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        homeEntrance?.finish()
         themeDialog?.dismiss()
         super.onDestroy()
     }

@@ -51,3 +51,19 @@ the app. Test both userscript and APK installations. Older installed builds keep
 their old behavior until updated. Client-side checks in a distributed userscript
 are not tamper-proof DRM; protecting against modified clients requires trusted
 server-side execution, not just local flags.
+
+
+## Fast home-screen entrance
+
+The native home screen uses a one-shot viewport-aware entrance: each visible
+card shell, text block, icon text, knight and control settles with a 360ms
+transform/fade. Elements are staggered 26ms apart with a 208ms maximum delay
+per reveal batch (568ms total at default system animation scale). Lower sections
+reveal on first scroll into view rather than finishing unseen during startup.
+
+Device checks: cold-launch, scroll rapidly to the footer and back, tap a platform
+card during the entrance, open/dismiss themes immediately, rotate the phone,
+and background/restore before the entrance finishes. No element should remain
+transparent or replay its entrance on scrolling back. System animation scale
+zero and TalkBack touch exploration should skip the entrance. Pacing and frame
+rate on the Oppo A5s have not been benchmarked by the static tests.
