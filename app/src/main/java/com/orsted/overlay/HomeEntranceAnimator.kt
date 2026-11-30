@@ -1,6 +1,10 @@
 package com.orsted.overlay
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.graphics.Rect
+import android.graphics.PointF
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -10,7 +14,7 @@ import android.widget.TextView
 import androidx.core.view.OneShotPreDrawListener
 import com.google.android.material.card.MaterialCardView
 
-/** One-shot, viewport-aware choreography. No layout animation or repeating timers. */
+/** One-shot assembly: native surfaces, individual graphemes and a decorative guide cursor. */
 class HomeEntranceAnimator(private val root: ScrollView) {
     private val targets = mutableListOf<View>()
     private val pending = linkedSetOf<View>()
@@ -18,6 +22,11 @@ class HomeEntranceAnimator(private val root: ScrollView) {
     private val easing = PathInterpolator(0.16f, 1f, 0.3f, 1f)
     private var firstDraw: OneShotPreDrawListener? = null
     private var observing = false
+    private val batches = mutableSetOf<ValueAnimator>()
+    private val letterLayers = mutableSetOf<LetterAssemblyDrawable>()
+    private var cursor: AssemblyCursorDrawable? = null
+    private var cursorHost: ViewGroup? = null
+    private var cursorGeneration = 0
     private val onScroll = ViewTreeObserver.OnScrollChangedListener { revealVisible() }
 
     fun prepare() {
@@ -34,6 +43,10 @@ class HomeEntranceAnimator(private val root: ScrollView) {
             }
         }
         collect(root)
+        cursorHost = root.rootView as? ViewGroup
+        cursor = AssemblyCursorDrawable(root.resources.displayMetrics.density).also {
+            cursorHost?.overlay?.add(it)
+        }
         val density = root.resources.displayMetrics.density
         targets.forEachIndexed { index, view ->
             view.animate().cancel()
@@ -61,17 +74,91 @@ class HomeEntranceAnimator(private val root: ScrollView) {
     private fun revealVisible() {
         if (!observing) return
         val visible = pending.filter { it.getGlobalVisibleRect(visibleRect) }
+        val layers = mutableListOf<Pair<LetterAssemblyDrawable, Long>>()
         visible.forEachIndexed { index, view ->
             pending.remove(view)
+            val delay = minOf(index * 26L, 208L)
+            if (view is TextView) {
+                LetterAssemblyDrawable.attach(view)?.let {
+                    letterLayers += it
+                    layers += it to delay
+                }
+            }
             view.animate()
                 .alpha(1f).translationX(0f).translationY(0f)
                 .scaleX(1f).scaleY(1f).rotation(0f)
-                .setStartDelay(minOf(index * 26L, 208L))
+                .setStartDelay(delay)
                 .setDuration(360L)
                 .setInterpolator(easing)
                 .start()
         }
+        if (visible.isNotEmpty()) animateLettersAndCursor(visible, layers)
         if (pending.isEmpty()) stopObserving()
+    }
+
+    private fun animateLettersAndCursor(
+        views: List<View>, layers: List<Pair<LetterAssemblyDrawable, Long>>
+    ) {
+        val owner = ++cursorGeneration
+        val host = cursorHost
+        val guide = cursor
+        val location = IntArray(2)
+        val targetLocation = IntArray(2)
+        val rect = Rect()
+        val route = views.filter { it is TextView || it is ChessAtelierView }
+        val duration = minOf((views.size - 1) * 26L, 208L) + 720L
+        val timeline = ValueAnimator.ofFloat(0f, duration.toFloat()).apply {
+            this.duration = duration
+            interpolator = android.view.animation.LinearInterpolator()
+        }
+        timeline.addUpdateListener { animation ->
+            val elapsed = animation.animatedValue as Float
+            layers.forEach { (layer, delay) -> layer.seek(elapsed - delay) }
+            if (owner == cursorGeneration && guide != null && host != null && route.isNotEmpty()) {
+                host.getLocationOnScreen(location)
+                guide.setBounds(0, 0, host.width, host.height)
+                // Follow the assembly's reading order, with a curved glide between anchors.
+                val travel = ((elapsed - 25f) / (duration - 200f)).coerceIn(0f, 1f)
+                val segment = travel * (route.size - 1)
+                val index = segment.toInt().coerceIn(0, route.lastIndex)
+                fun anchor(view: View): PointF? {
+                    if (!view.getGlobalVisibleRect(rect)) return null
+                    view.getLocationOnScreen(targetLocation)
+                    return PointF(targetLocation[0] - location[0] + minOf(rect.width() * .7f, 160f),
+                        targetLocation[1] - location[1] + rect.height() * .65f)
+                }
+                val from = anchor(route[index])
+                val to = anchor(route[minOf(index + 1, route.lastIndex)]) ?: from
+                if (from != null && to != null) {
+                    val local = easing.getInterpolation((segment - index).coerceIn(0f, 1f))
+                    guide.x = from.x + (to.x - from.x) * local +
+                        kotlin.math.sin(local * Math.PI).toFloat() * 12f
+                    guide.y = from.y + (to.y - from.y) * local
+                    guide.angle = -8f + 12f * kotlin.math.sin(local * Math.PI).toFloat()
+                    guide.pulse = (segment - index).coerceIn(0f, 1f)
+                    guide.visibility = minOf((elapsed / 70f).coerceIn(0f, 1f),
+                        ((duration - elapsed) / 110f).coerceIn(0f, 1f))
+                } else guide.visibility = 0f
+                guide.invalidateSelf()
+            }
+        }
+        timeline.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                layers.forEach { (layer, _) -> layer.release(); letterLayers.remove(layer) }
+                batches.remove(timeline)
+                if (owner == cursorGeneration) {
+                    guide?.visibility = 0f
+                    guide?.invalidateSelf()
+                }
+                if (batches.isEmpty() && pending.isEmpty()) {
+                    cursor?.let { cursorHost?.overlay?.remove(it) }
+                    cursor = null
+                    cursorHost = null
+                }
+            }
+        })
+        batches += timeline
+        timeline.start()
     }
 
     private fun stopObserving() {
@@ -86,6 +173,14 @@ class HomeEntranceAnimator(private val root: ScrollView) {
         firstDraw?.removeListener()
         firstDraw = null
         stopObserving()
+        cursorGeneration++
+        batches.toList().forEach { it.cancel() }
+        batches.clear()
+        letterLayers.toList().forEach { it.release() }
+        letterLayers.clear()
+        cursor?.let { cursorHost?.overlay?.remove(it) }
+        cursor = null
+        cursorHost = null
         targets.forEach { view ->
             view.animate().cancel()
             view.alpha = 1f

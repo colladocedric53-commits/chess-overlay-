@@ -46,6 +46,20 @@ class DesignContract(unittest.TestCase):
         self.assertIn('.setDuration(360L)', animation)
         self.assertIn('minOf(index * 26L, 208L)', animation)
 
+    def test_letter_assembly_preserves_native_text_and_cleans_up(self):
+        glyphs = (ROOT / 'app/src/main/java/com/orsted/overlay/LetterAssemblyDrawable.kt').read_text()
+        animation = (ROOT / 'app/src/main/java/com/orsted/overlay/HomeEntranceAnimator.kt').read_text()
+        activity = (ROOT / 'app/src/main/java/com/orsted/overlay/SitePickerActivity.kt').read_text()
+        self.assertIn('BreakIterator.getCharacterInstance', glyphs)
+        self.assertIn('layout.getPrimaryHorizontal(start)', glyphs)
+        self.assertIn('layout.getLineBaseline(line)', glyphs)
+        self.assertNotIn('view.text =', glyphs)
+        self.assertIn('view.setTextColor(originalColors)', glyphs)
+        self.assertIn('view.overlay.remove(this)', glyphs)
+        self.assertIn('cursorHost?.overlay?.remove(it)', animation)
+        self.assertIn('batches.toList().forEach { it.cancel() }', animation)
+        self.assertIn('private fun applyHomeTheme(index: Int) {\n        homeEntrance?.finish()', activity)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -53,17 +53,30 @@ are not tamper-proof DRM; protecting against modified clients requires trusted
 server-side execution, not just local flags.
 
 
-## Fast home-screen entrance
+## Letter-by-letter home-screen assembly
 
-The native home screen uses a one-shot viewport-aware entrance: each visible
-card shell, text block, icon text, knight and control settles with a 360ms
-transform/fade. Elements are staggered 26ms apart with a 208ms maximum delay
-per reveal batch (568ms total at default system animation scale). Lower sections
-reveal on first scroll into view rather than finishing unseen during startup.
+The native home screen uses a one-shot viewport-aware entrance. Card shells,
+knight and controls settle with a 360ms transform/fade. Each text label has a
+temporary drawing layer that scatters, rotates and settles its individual Unicode
+grapheme clusters at measured native layout coordinates. Letters stagger by 9ms
+(capped at 180ms) and settle over 420ms. Elements stagger by 26ms (capped at 208ms).
+Each visible batch, including its decorative guide cursor, finishes within 928ms
+at default system animation scale. Lower sections reveal on first scroll into
+view rather than finishing unseen during startup.
+
+One timeline drives all letter drawing layers in a batch, not an Animator or View
+per character. Original text, layout, and accessibility labels remain unchanged.
+Text colors and native rendering are restored at completion or interruption.
+Ellipsized and bidirectional labels use the ordinary element entrance to preserve
+native shaping. A drawable-only cursor follows the reveal in a touch-transparent
+overlay, fades away, and is removed when the sequence is finished/interrupted.
+Opening the theme picker finishes the sequence before colors can change.
 
 Device checks: cold-launch, scroll rapidly to the footer and back, tap a platform
 card during the entrance, open/dismiss themes immediately, rotate the phone,
-and background/restore before the entrance finishes. No element should remain
+and background/restore before the entrance finishes. Check all seven themes,
+large fonts, long labels, wrapped last letters, and multi-window coordinates.
+Verify that real taps work under the decorative cursor. No element should remain
 transparent or replay its entrance on scrolling back. System animation scale
 zero and TalkBack touch exploration should skip the entrance. Pacing and frame
 rate on the Oppo A5s have not been benchmarked by the static tests.

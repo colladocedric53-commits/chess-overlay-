@@ -137,6 +137,7 @@ class SitePickerActivity : AppCompatActivity() {
     }
 
     private fun applyHomeTheme(index: Int) {
+        homeEntrance?.finish()
         val palette = homeThemes[index]
         val accent = Color.parseColor(palette.accent)
         val background = Color.parseColor(palette.bg)
@@ -190,6 +191,7 @@ class SitePickerActivity : AppCompatActivity() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     private fun showHomeThemes() {
+        homeEntrance?.finish()
         if (themeDialog?.isShowing == true) return
         val selected = sharedPrefs.getInt("home_theme", 0).coerceIn(homeThemes.indices)
         val palette = homeThemes[selected]
