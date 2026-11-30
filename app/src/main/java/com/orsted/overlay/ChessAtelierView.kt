@@ -59,7 +59,7 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
         surface = null
         addView(TextView(context).apply {
             setText(R.string.knight_unavailable); gravity = Gravity.CENTER
-            setTextColor(hint.currentTextColor)
+            setTextColor(this@ChessAtelierView.hint.currentTextColor)
         }, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         hint.visibility = View.GONE
         contentDescription = context.getString(R.string.knight_unavailable)
