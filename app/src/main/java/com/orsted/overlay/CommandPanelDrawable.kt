@@ -33,7 +33,29 @@ class CommandPanelDrawable(private val surface: Int, private val accent: Int) : 
         canvas.drawLine(inset, inset, inset, inset + length, paint)
         canvas.drawLine(w - inset, h - inset, w - inset - length, h - inset, paint)
         canvas.drawLine(w - inset, h - inset, w - inset, h - inset - length, paint)
-        paint.color = tint(110)
+        // Glass-like light catches and a wireframe volume on the far edge.
+        paint.style = Paint.Style.FILL
+        paint.shader = RadialGradient(w * .95f, h * .15f, maxOf(w * .55f, 1f),
+            intArrayOf(tint(45), tint(0)), null, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w, h, paint)
+        paint.shader = null
+        paint.strokeWidth = 1f
+        paint.color = tint(80)
+        canvas.drawLine(24f, 1f, w - 24f, 1f, paint)
+        paint.color = tint(35)
+        val cx = w - 58f
+        val cy = h * .5f
+        val cube = Path().apply {
+            moveTo(cx, cy - 28f); lineTo(cx + 25f, cy - 14f)
+            lineTo(cx + 25f, cy + 14f); lineTo(cx, cy + 28f)
+            lineTo(cx - 25f, cy + 14f); lineTo(cx - 25f, cy - 14f); close()
+            moveTo(cx - 25f, cy - 14f); lineTo(cx, cy)
+            lineTo(cx + 25f, cy - 14f); moveTo(cx, cy); lineTo(cx, cy + 28f)
+        }
+        paint.style = Paint.Style.STROKE
+        canvas.drawPath(cube, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = tint(140)
         canvas.drawRect(0f, h * .25f, 3f, h * .75f, paint)
         canvas.restore()
     }

@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.provider.Settings
 import android.view.ViewGroup
@@ -42,7 +43,7 @@ class SitePickerActivity : AppCompatActivity() {
     private lateinit var sharedPrefs: SharedPreferences
 
     private var themeDialog: BottomSheetDialog? = null
-    private var homeEntrance: HomeEntranceAnimator? = null
+    private var homeEntrance: SpatialEntranceAnimator? = null
     private val ambientAnimators = mutableListOf<ObjectAnimator>()
     private data class HomeTheme(val name: String, val accent: String, val bg: String,
                                  val surface: String, val text: String, val muted: String)
@@ -79,12 +80,11 @@ class SitePickerActivity : AppCompatActivity() {
         val currentDesktop = sharedPrefs.getBoolean(KEY_DESKTOP, false)
         desktopModeSwitch.isChecked = currentDesktop
 
-        // Assemble every visible element quickly, with the lower sections revealing
-        // on their first scroll into view rather than animating unseen at launch.
+        // Spatial surfaces and expressive line reveals, without cursor/glyph overlays.
         val touchExploration = getSystemService(AccessibilityManager::class.java)
             ?.isTouchExplorationEnabled == true
         if (savedInstanceState == null && motionAllowed() && !touchExploration) {
-            homeEntrance = HomeEntranceAnimator(findViewById(R.id.pickerRoot)).also { it.prepare() }
+            homeEntrance = SpatialEntranceAnimator(findViewById(R.id.pickerRoot)).also { it.prepare() }
         }
 
         chessComCard.setOnClickListener {
@@ -121,7 +121,7 @@ class SitePickerActivity : AppCompatActivity() {
         // One phase animates the sculpture, etched orbit and floating highlights.
         val piece = findViewById<ChessAtelierView>(R.id.heroPiece)
         ambientAnimators += ObjectAnimator.ofFloat(piece, "phase", 0f, 1f).apply {
-            duration = 24000L
+            duration = 16000L
             repeatCount = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
             start()
@@ -145,8 +145,15 @@ class SitePickerActivity : AppCompatActivity() {
         val text = Color.parseColor(palette.text)
         val muted = Color.parseColor(palette.muted)
         val root = findViewById<ViewGroup>(R.id.pickerRoot)
-        root.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+        val base = GradientDrawable(GradientDrawable.Orientation.TL_BR,
             intArrayOf(surface, background, background))
+        val atmosphere = GradientDrawable().apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            gradientRadius = dp(340).toFloat()
+            setGradientCenter(.9f, .2f)
+            colors = intArrayOf(Color.argb(32, Color.red(accent), Color.green(accent), Color.blue(accent)), Color.TRANSPARENT)
+        }
+        root.background = LayerDrawable(arrayOf(base, atmosphere))
         window.statusBarColor = background
         window.navigationBarColor = background
         @Suppress("DEPRECATION")
@@ -159,6 +166,7 @@ class SitePickerActivity : AppCompatActivity() {
             }
             if (view is MaterialCardView) {
                 view.setCardBackgroundColor(surface)
+                view.cardElevation = dp(8).toFloat()
                 view.getChildAt(0)?.background = CommandPanelDrawable(surface, accent)
                 view.strokeColor = Color.argb(90, Color.red(accent), Color.green(accent), Color.blue(accent))
                 view.rippleColor = ColorStateList.valueOf(Color.argb(35, Color.red(accent), Color.green(accent), Color.blue(accent)))
@@ -173,8 +181,6 @@ class SitePickerActivity : AppCompatActivity() {
         }
         recolor(root)
         findViewById<ChessAtelierView>(R.id.heroPiece).setPalette(accent, text)
-        findViewById<TextView>(R.id.pickerTitle).setShadowLayer(18f, 0f, 4f,
-            Color.argb(24, Color.red(accent), Color.green(accent), Color.blue(accent)))
         findViewById<MaterialButton>(R.id.homeThemeButton).apply {
             this.text = getString(R.string.home_theme_selected, palette.name)
             backgroundTintList = ColorStateList.valueOf(accent)

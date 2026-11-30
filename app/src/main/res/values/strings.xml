@@ -22,8 +22,8 @@ Your board, configured your way.</string>
     <string name="telegram_label">@orstedph ↗</string>
     <string name="telegram_url" translatable="false">https://t.me/orstedph</string>
     <string name="telegram_unavailable">No app is available to open this link.</string>
-    <string name="atelier_edition">KNIGHT / 01</string>
-    <string name="atelier_eyebrow">CHESS ANALYSIS OVERLAY</string>
+    <string name="atelier_edition">SPATIAL / 01</string>
+    <string name="atelier_eyebrow">CHESS / A NEW DIMENSION</string>
     <string name="atelier_platforms">01 / CHOOSE YOUR BOARD</string>
     <string name="command_label">02 / COMMAND DECK</string>
     <string name="command_title">CONFIGURE YOUR SETUP</string>

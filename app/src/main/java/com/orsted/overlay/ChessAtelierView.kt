@@ -10,6 +10,11 @@ import kotlin.math.sin
 /** A resolution-independent chess sculpture, drawn locally without downloaded assets. */
 class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val camera = Camera()
+    private val sceneMatrix = Matrix()
+    private val visibleBounds = Rect()
+    var sceneParallax: Float = 0f
+        set(value) { field = value; invalidate() }
     private val knight = Path().apply {
         // Forward-pitched muzzle, blade-like mane and armored neck.
         moveTo(82f, 173f); lineTo(104f, 129f); lineTo(102f, 112f)
@@ -27,7 +32,7 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
     private var accent = Color.rgb(46, 204, 113)
     private var ink = Color.WHITE
     var phase: Float = 0f
-        set(value) { field = value; invalidate() }
+        set(value) { field = value; if (getLocalVisibleRect(visibleBounds)) invalidate() }
 
     fun setPalette(color: Int, text: Int) { accent = color; ink = text; invalidate() }
     private fun alpha(color: Int, value: Int) = Color.argb(value, Color.red(color), Color.green(color), Color.blue(color))
@@ -42,6 +47,15 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
         paint.style = Paint.Style.FILL
         canvas.drawCircle(0f, 0f, 150f, paint)
         paint.shader = null
+        // A projected grid and stacked elliptical pedestal anchor the floating piece.
+        paint.color = alpha(accent, 24)
+        canvas.drawOval(-112f, 66f, 112f, 118f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1f
+        for (layer in 0..4) {
+            paint.color = alpha(accent, 90 - layer * 14)
+            canvas.drawOval(-108f, 65f + layer * 5f, 108f, 107f + layer * 5f, paint)
+        }
         // Perspective board, etched into the pedestal rather than an opaque background.
         paint.strokeWidth = 0.7f
         paint.color = alpha(accent, 40)
@@ -61,6 +75,9 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
         canvas.drawArc(-113f, -110f, 113f, 116f, -85f, 34f, false, paint)
         paint.style = Paint.Style.FILL
         canvas.drawCircle(0f, -110f, 3f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.color = alpha(ink, 60)
+        canvas.drawArc(-132f, -70f, 132f, 76f, 20f, 85f, false, paint)
         canvas.restore()
         // Sparse orbiting points add depth without obscuring the sculpture.
         for (i in 0..8) {
@@ -68,9 +85,42 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
             paint.color = alpha(ink, 35 + (i % 3) * 25)
             canvas.drawCircle((cos(angle) * 143).toFloat(), (sin(angle) * 100).toFloat(), if (i % 3 == 0) 2f else 1f, paint)
         }
+        // Tracking brackets and honest scene annotations (not simulated live stats).
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = .8f
+        paint.color = alpha(accent, 100)
+        canvas.drawLine(-155f, -78f, -130f, -78f, paint)
+        canvas.drawLine(-155f, -78f, -155f, -53f, paint)
+        canvas.drawLine(155f, 50f, 130f, 50f, paint)
+        canvas.drawLine(155f, 50f, 155f, 25f, paint)
+        paint.style = Paint.Style.FILL
+        paint.textSize = 7f
+        paint.typeface = Typeface.MONOSPACE
+        paint.color = alpha(ink, 140)
+        canvas.drawText("N / KNIGHT", -154f, -91f, paint)
+        canvas.drawText("SPATIAL STUDY / 01", 40f, 144f, paint)
+        canvas.drawText("X", -150f, 119f, paint)
+        paint.typeface = Typeface.DEFAULT
         canvas.save()
+        canvas.translate(0f, -sceneParallax * 14f)
+        camera.save()
+        camera.rotateY(sin(phase * 6.28).toFloat() * 12f + sceneParallax * 10f)
+        camera.rotateX(-7f + cos(phase * 6.28).toFloat() * 3f)
+        camera.getMatrix(sceneMatrix)
+        camera.restore()
+        canvas.concat(sceneMatrix)
         canvas.translate(-108f, -113f + sin(phase * 6.28).toFloat() * 5f)
         canvas.rotate(sin(phase * 6.28).toFloat() * 3f, 108f, 115f)
+        // Offset silhouette slices form the dark, extruded side of the sculpture.
+        paint.style = Paint.Style.FILL
+        for (depth in 12 downTo 1) {
+            canvas.save()
+            canvas.translate(depth * .8f, depth * .3f)
+            paint.color = Color.rgb(Color.red(accent) / 4, Color.green(accent) / 4, Color.blue(accent) / 4)
+            canvas.drawPath(knight, paint)
+            canvas.restore()
+        }
         paint.shader = LinearGradient(62f, 40f, 167f, 185f,
             intArrayOf(ink, accent, alpha(accent, 170)), null, Shader.TileMode.CLAMP)
         paint.style = Paint.Style.FILL
@@ -78,6 +128,14 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
         canvas.drawRoundRect(79f, 174f, 165f, 184f, 4f, 4f, paint)
         canvas.drawRoundRect(69f, 190f, 174f, 204f, 5f, 5f, paint)
         paint.shader = null
+        canvas.save()
+        canvas.clipPath(knight)
+        val scanY = 25f + ((phase * 3f) % 1f) * 155f
+        paint.shader = LinearGradient(0f, scanY - 10f, 0f, scanY + 10f,
+            intArrayOf(alpha(ink, 0), alpha(ink, 110), alpha(ink, 0)), null, Shader.TileMode.CLAMP)
+        canvas.drawRect(40f, scanY - 10f, 175f, scanY + 10f, paint)
+        paint.shader = null
+        canvas.restore()
         paint.color = alpha(ink, 130)
         paint.strokeWidth = 1.2f
         paint.style = Paint.Style.STROKE

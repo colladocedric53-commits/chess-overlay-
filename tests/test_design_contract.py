@@ -34,31 +34,34 @@ class DesignContract(unittest.TestCase):
         self.assertNotIn('setSingleChoiceItems', activity)
         self.assertIn('|| THEMES.midnight;', script)
 
-    def test_home_entrance_has_viewport_and_lifecycle_guards(self):
+    def test_spatial_entrance_has_viewport_and_lifecycle_guards(self):
         activity = (ROOT / 'app/src/main/java/com/orsted/overlay/SitePickerActivity.kt').read_text()
-        animation = (ROOT / 'app/src/main/java/com/orsted/overlay/HomeEntranceAnimator.kt').read_text()
+        animation = (ROOT / 'app/src/main/java/com/orsted/overlay/SpatialEntranceAnimator.kt').read_text()
         self.assertIn('savedInstanceState == null && motionAllowed() && !touchExploration', activity)
         self.assertIn('homeEntrance?.finish()', activity)
         self.assertIn('getGlobalVisibleRect', animation)
         self.assertIn('pending.remove(view)', animation)
         self.assertIn('removeOnScrollChangedListener', animation)
         self.assertIn('firstDraw?.removeListener()', animation)
-        self.assertIn('.setDuration(360L)', animation)
-        self.assertIn('minOf(index * 26L, 208L)', animation)
+        self.assertIn('typeAnimators.toList().forEach { it.cancel() }', animation)
+        self.assertIn('view.reveal = 1f', animation)
 
-    def test_letter_assembly_preserves_native_text_and_cleans_up(self):
-        glyphs = (ROOT / 'app/src/main/java/com/orsted/overlay/LetterAssemblyDrawable.kt').read_text()
-        animation = (ROOT / 'app/src/main/java/com/orsted/overlay/HomeEntranceAnimator.kt').read_text()
-        activity = (ROOT / 'app/src/main/java/com/orsted/overlay/SitePickerActivity.kt').read_text()
-        self.assertIn('BreakIterator.getCharacterInstance', glyphs)
-        self.assertIn('layout.getPrimaryHorizontal(start)', glyphs)
-        self.assertIn('layout.getLineBaseline(line)', glyphs)
-        self.assertNotIn('view.text =', glyphs)
-        self.assertIn('view.setTextColor(originalColors)', glyphs)
-        self.assertIn('view.overlay.remove(this)', glyphs)
-        self.assertIn('cursorHost?.overlay?.remove(it)', animation)
-        self.assertIn('batches.toList().forEach { it.cancel() }', animation)
-        self.assertIn('private fun applyHomeTheme(index: Int) {\n        homeEntrance?.finish()', activity)
+    def test_expressive_type_replaces_glyph_and_cursor_layers(self):
+        java = ROOT / 'app/src/main/java/com/orsted/overlay'
+        for obsolete in ['HomeEntranceAnimator.kt', 'LetterAssemblyDrawable.kt', 'AssemblyCursorDrawable.kt']:
+            self.assertFalse((java / obsolete).exists())
+        typography = (java / 'KineticTypeView.kt').read_text()
+        self.assertIn('textLayout.getLineTop(line)', typography)
+        self.assertIn('Paint.Style.STROKE', typography)
+        self.assertIn('Paint.Style.FILL', typography)
+        self.assertNotIn('view.text =', typography)
+        self.assertIn('finally', typography)
+        scene = (java / 'ChessAtelierView.kt').read_text()
+        self.assertIn('camera.rotateY', scene)
+        self.assertIn('sceneParallax', scene)
+        self.assertIn('for (depth in 12 downTo 1)', scene)
+        manifest = (ROOT / 'app/src/main/AndroidManifest.xml').read_text()
+        self.assertNotIn('android.permission.CAMERA', manifest)
 
 
 if __name__ == '__main__':

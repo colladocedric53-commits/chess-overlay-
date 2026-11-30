@@ -53,30 +53,27 @@ are not tamper-proof DRM; protecting against modified clients requires trusted
 server-side execution, not just local flags.
 
 
-## Letter-by-letter home-screen assembly
+## Spatial motion and expressive typography
 
-The native home screen uses a one-shot viewport-aware entrance. Card shells,
-knight and controls settle with a 360ms transform/fade. Each text label has a
-temporary drawing layer that scatters, rotates and settles its individual Unicode
-grapheme clusters at measured native layout coordinates. Letters stagger by 9ms
-(capped at 180ms) and settle over 420ms. Elements stagger by 26ms (capped at 208ms).
-Each visible batch, including its decorative guide cursor, finishes within 928ms
-at default system animation scale. Lower sections reveal on first scroll into
-view rather than finishing unseen during startup.
+The scattered-grapheme/cursor implementation has been removed. `KineticTypeView`
+uses the real TextView layout: each line receives a clipped skew/stretch reveal,
+with a displaced outline leading into a solid fill. It does not replace text,
+change accessibility labels, or instantiate per-character views. Native text
+rendering returns at the end of the 760ms timeline (plus up to 210ms stagger).
 
-One timeline drives all letter drawing layers in a batch, not an Animator or View
-per character. Original text, layout, and accessibility labels remain unchanged.
-Text colors and native rendering are restored at completion or interruption.
-Ellipsized and bidirectional labels use the ordinary element entrance to preserve
-native shaping. A drawable-only cursor follows the reveal in a touch-transparent
-overlay, fades away, and is removed when the sequence is finished/interrupted.
-Opening the theme picker finishes the sequence before colors can change.
+`SpatialEntranceAnimator` reveals panels in perspective and section headlines on
+first visibility. It cleans up property animations and pre-draw/scroll listeners
+when leaving the screen or changing themes. System animation scale zero and
+TalkBack touch exploration skip this entrance.
 
-Device checks: cold-launch, scroll rapidly to the footer and back, tap a platform
-card during the entrance, open/dismiss themes immediately, rotate the phone,
-and background/restore before the entrance finishes. Check all seven themes,
-large fonts, long labels, wrapped last letters, and multi-window coordinates.
-Verify that real taps work under the decorative cursor. No element should remain
-transparent or replay its entrance on scrolling back. System animation scale
-zero and TalkBack touch exploration should skip the entrance. Pacing and frame
-rate on the Oppo A5s have not been benchmarked by the static tests.
+The knight is faux 3D: a perspective-transformed, extruded vector silhouette,
+stacked pedestal, scan light and orbit/HUD layers. Scroll drives small parallax
+while the home screen is active; no camera/sensor/headset permissions or real
+AR/VR runtime is used. Animations stop on pause; the hero skips invalidation
+when outside its visible viewport. Overlay changes are limited to presentation.
+
+Device checks still needed: cold launch, all seven themes, large fonts, long
+wrapped headlines, rotate/background during a reveal, rapid footer scrolling,
+and opening the theme sheet before animations finish. Verify controls remain
+readable and clickable. Check system animation scale zero and browser reduced
+motion. Static tests do not verify animation appearance or mobile frame rate.

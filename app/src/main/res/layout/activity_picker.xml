@@ -6,16 +6,16 @@
 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
     android:orientation="vertical" android:padding="28dp" android:gravity="center_vertical" android:clipChildren="false">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:layout_marginBottom="8dp">
-        <TextView android:id="@+id/brandMark" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+        <com.orsted.overlay.KineticTypeView android:id="@+id/brandMark" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
             android:text="O R S T E D" android:textSize="16sp" android:fontFamily="sans-serif-medium" android:textColor="@color/orsted_primary" />
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/atelier_edition"
             android:textSize="9sp" android:letterSpacing="0.18" android:textColor="@color/orsted_text_secondary" />
     </LinearLayout>
     <com.orsted.overlay.ChessAtelierView android:id="@+id/heroPiece"
-        android:layout_width="match_parent" android:layout_height="260dp" android:importantForAccessibility="no" />
+        android:layout_width="match_parent" android:layout_height="300dp" android:importantForAccessibility="no" />
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/atelier_eyebrow"
         android:textSize="10sp" android:letterSpacing="0.24" android:layout_marginBottom="12dp" android:textColor="@color/orsted_primary" />
-    <TextView android:id="@+id/pickerTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
+    <com.orsted.overlay.KineticTypeView android:id="@+id/pickerTitle" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:text="@string/picker_headline" android:textColor="@color/orsted_text" android:textSize="42sp"
         android:fontFamily="sans-serif-condensed" android:textStyle="bold" android:lineSpacingExtra="0dp" android:letterSpacing="-0.025" />
     <TextView android:id="@+id/pickerSubtitle" android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -26,7 +26,7 @@
     <com.google.android.material.card.MaterialCardView android:id="@+id/chessComCard" style="@style/OrstedCard"
         android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="16dp"
         android:clickable="true" android:focusable="true" android:foreground="?attr/selectableItemBackground"
-        app:strokeColor="#28483E" app:strokeWidth="1dp" app:cardCornerRadius="24dp" app:cardElevation="4dp">
+        app:strokeColor="#28483E" app:strokeWidth="1dp" app:cardCornerRadius="20dp" app:cardElevation="10dp">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="24dp" android:gravity="center_vertical">
             <TextView android:layout_width="56dp" android:layout_height="wrap_content" android:text="♟" android:textSize="38sp" android:textColor="@color/orsted_primary" android:importantForAccessibility="no" />
             <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
@@ -39,7 +39,7 @@
     <com.google.android.material.card.MaterialCardView android:id="@+id/lichessCard" style="@style/OrstedCard"
         android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="16dp"
         android:clickable="true" android:focusable="true" android:foreground="?attr/selectableItemBackground"
-        app:strokeColor="#28483E" app:strokeWidth="1dp" app:cardCornerRadius="24dp" app:cardElevation="4dp">
+        app:strokeColor="#28483E" app:strokeWidth="1dp" app:cardCornerRadius="20dp" app:cardElevation="10dp">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="24dp" android:gravity="center_vertical">
             <TextView android:layout_width="56dp" android:layout_height="wrap_content" android:text="♞" android:textSize="38sp" android:textColor="@color/orsted_primary" android:importantForAccessibility="no" />
             <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
@@ -53,9 +53,9 @@
         android:text="@string/command_label" android:textSize="10sp" android:letterSpacing="0.18"
         android:textColor="@color/orsted_text_secondary" android:layout_marginTop="16dp" android:layout_marginBottom="16dp" />
     <com.google.android.material.card.MaterialCardView android:id="@+id/commandDeck" style="@style/OrstedCard"
-        android:layout_width="match_parent" android:layout_height="wrap_content" app:cardCornerRadius="24dp" app:strokeWidth="1dp">
+        android:layout_width="match_parent" android:layout_height="wrap_content" app:cardCornerRadius="20dp" app:strokeWidth="1dp">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="24dp">
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/command_title"
+            <com.orsted.overlay.KineticTypeView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/command_title"
                 android:textSize="25sp" android:fontFamily="sans-serif-condensed" android:textColor="@color/orsted_text" />
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/command_description"
                 android:textSize="12sp" android:lineSpacingExtra="4dp" android:layout_marginTop="8dp" android:layout_marginBottom="16dp" android:textColor="@color/orsted_text_secondary" />
@@ -71,9 +71,9 @@
         android:textSize="10sp" android:letterSpacing="0.18" android:textColor="@color/orsted_text_secondary"
         android:layout_marginTop="32dp" android:layout_marginBottom="16dp" />
     <com.google.android.material.card.MaterialCardView android:id="@+id/telegramDeck" style="@style/OrstedCard"
-        android:layout_width="match_parent" android:layout_height="wrap_content" app:cardCornerRadius="24dp" app:strokeWidth="1dp">
+        android:layout_width="match_parent" android:layout_height="wrap_content" app:cardCornerRadius="20dp" app:strokeWidth="1dp">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="24dp">
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/comms_title"
+            <com.orsted.overlay.KineticTypeView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/comms_title"
                 android:textSize="25sp" android:fontFamily="sans-serif-condensed" android:textColor="@color/orsted_text" />
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/comms_description"
                 android:textSize="12sp" android:lineSpacingExtra="4dp" android:textColor="@color/orsted_text_secondary" android:layout_marginTop="8dp" />
