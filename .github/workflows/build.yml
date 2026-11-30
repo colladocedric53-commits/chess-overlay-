@@ -36,7 +36,15 @@ jobs:
         curl --fail --location --retry 3 -o app/src/main/assets/stockfish.js https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js
 
     - name: Build
-      run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
+      run: |
+        set +e
+        ./gradlew testDebugUnitTest assembleDebug --stacktrace > /tmp/orsted-build.log 2>&1
+        result=$?
+        cat /tmp/orsted-build.log
+        if [ "$result" -ne 0 ]; then
+          python3 scripts/report_build_errors.py /tmp/orsted-build.log
+        fi
+        exit "$result"
 
     - name: Upload APK
       if: success()
