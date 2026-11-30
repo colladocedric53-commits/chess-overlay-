@@ -1001,8 +1001,8 @@ function injectStyles() {
         text-shadow: 1px 1px var(--kc-bg-2), 2px 2px var(--kc-bg-2), 3px 3px var(--kc-primary), 6px 8px 10px rgba(0,0,0,.3);
         animation: kc-spatial-hover 7s ease-in-out infinite; }
     #orsted-chess-panel .kc-type-line { display: block; transform-origin: left bottom; }
-    #orsted-chess-panel .kc-opening .kc-type-line { animation: kc-type-reveal .75s cubic-bezier(.16,1,.3,1) both; }
-    #orsted-chess-panel .kc-opening .kc-type-line:nth-child(2) { animation-delay: .1s; }
+    #orsted-chess-panel .kc-opening .kc-type-line { animation: kc-type-reveal 1.7s cubic-bezier(.4,0,.2,1) both; }
+    #orsted-chess-panel .kc-opening .kc-type-line:nth-child(2) { animation-delay: .25s; }
     #orsted-chess-panel .kc-atelier-kicker { letter-spacing: .18em; }
     #orsted-chess-panel .kc-move-row { border-top-color: rgba(255,255,255,.2); box-shadow: 0 12px 20px -16px rgba(0,0,0,.7), inset 0 1px 0 var(--kc-glass); }
     #orsted-chess-panel .kc-btn, #orsted-chess-panel .kc-tab { transition: transform .22s cubic-bezier(.16,1,.3,1), box-shadow .22s ease, background .22s ease; }

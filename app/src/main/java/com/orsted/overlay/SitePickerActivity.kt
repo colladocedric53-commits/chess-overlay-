@@ -1,6 +1,5 @@
 package com.orsted.overlay
 
-import android.animation.ObjectAnimator
 import android.content.ActivityNotFoundException
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -10,7 +9,6 @@ import android.net.Uri
 import android.provider.Settings
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
-import android.view.animation.LinearInterpolator
 import android.widget.TextView
 import android.widget.Toast
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -44,7 +42,6 @@ class SitePickerActivity : AppCompatActivity() {
 
     private var themeDialog: BottomSheetDialog? = null
     private var homeEntrance: SpatialEntranceAnimator? = null
-    private val ambientAnimators = mutableListOf<ObjectAnimator>()
     private data class HomeTheme(val name: String, val accent: String, val bg: String,
                                  val surface: String, val text: String, val muted: String)
     private val homeThemes = listOf(
@@ -106,34 +103,13 @@ class SitePickerActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        startAmbientMotion()
+        findViewById<ChessAtelierView>(R.id.heroPiece).resumeRenderer()
     }
 
     override fun onPause() {
         homeEntrance?.finish()
-        stopAmbientMotion()
+        findViewById<ChessAtelierView>(R.id.heroPiece).pauseRenderer()
         super.onPause()
-    }
-
-    private fun startAmbientMotion() {
-        stopAmbientMotion()
-        if (!motionAllowed()) return
-        // One phase animates the sculpture, etched orbit and floating highlights.
-        val piece = findViewById<ChessAtelierView>(R.id.heroPiece)
-        ambientAnimators += ObjectAnimator.ofFloat(piece, "phase", 0f, 1f).apply {
-            duration = 16000L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            start()
-        }
-
-    }
-
-    private fun stopAmbientMotion() {
-        ambientAnimators.forEach { it.cancel() }
-        ambientAnimators.clear()
-        findViewById<ChessAtelierView>(R.id.heroPiece).phase = 0f
-        findViewById<View>(R.id.brandMark).alpha = 1f
     }
 
     private fun applyHomeTheme(index: Int) {
@@ -180,7 +156,7 @@ class SitePickerActivity : AppCompatActivity() {
             if (view is ViewGroup) for (i in 0 until view.childCount) recolor(view.getChildAt(i))
         }
         recolor(root)
-        findViewById<ChessAtelierView>(R.id.heroPiece).setPalette(accent, text)
+        findViewById<ChessAtelierView>(R.id.heroPiece).setScenePalette(accent, text, background)
         findViewById<MaterialButton>(R.id.homeThemeButton).apply {
             this.text = getString(R.string.home_theme_selected, palette.name)
             backgroundTintList = ColorStateList.valueOf(accent)

@@ -36,7 +36,7 @@ jobs:
         curl --fail --location --retry 3 -o app/src/main/assets/stockfish.js https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js
 
     - name: Build
-      run: ./gradlew assembleDebug --stacktrace
+      run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
 
     - name: Upload APK
       if: success()

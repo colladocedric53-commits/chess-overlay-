@@ -59,18 +59,25 @@ The scattered-grapheme/cursor implementation has been removed. `KineticTypeView`
 uses the real TextView layout: each line receives a clipped skew/stretch reveal,
 with a displaced outline leading into a solid fill. It does not replace text,
 change accessibility labels, or instantiate per-character views. Native text
-rendering returns at the end of the 760ms timeline (plus up to 210ms stagger).
+rendering returns at the end of the 1700ms timeline (plus up to 510ms stagger).
 
 `SpatialEntranceAnimator` reveals panels in perspective and section headlines on
 first visibility. It cleans up property animations and pre-draw/scroll listeners
 when leaving the screen or changing themes. System animation scale zero and
 TalkBack touch exploration skip this entrance.
 
-The knight is faux 3D: a perspective-transformed, extruded vector silhouette,
-stacked pedestal, scan light and orbit/HUD layers. Scroll drives small parallax
-while the home screen is active; no camera/sensor/headset permissions or real
-AR/VR runtime is used. Animations stop on pause; the hero skips invalidation
-when outside its visible viewport. Overlay changes are limited to presentation.
+The knight now uses a real OpenGL ES 2.0 renderer: solid triangulated front/back
+faces, beveled side rings, a turned 64-segment pedestal, geometric eyes and lit
+metal shading. One-finger movement rotates the model about fixed camera-space
+axes; translation, scale and camera distance never change. The viewport does not
+move with the gesture and has no scroll-parallax or automatic spin. Drag outside
+the viewport to scroll the page. Multi-touch does not pan or zoom. Accessibility
+scroll actions rotate left/right.
+
+Rendering is on demand after touch, resize, theme or resume, not a permanent
+60fps loop. The GL surface pauses with the activity. Unsupported GLES devices
+show a text fallback. No camera/sensor/headset permissions are needed. Overlay
+changes are limited to slowing the presentation timeline.
 
 Device checks still needed: cold launch, all seven themes, large fonts, long
 wrapped headlines, rotate/background during a reveal, rapid footer scrolling,

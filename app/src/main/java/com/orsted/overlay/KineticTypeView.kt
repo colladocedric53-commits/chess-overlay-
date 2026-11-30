@@ -10,7 +10,7 @@ import android.view.animation.PathInterpolator
 
 /** Expressive line masks and outline-to-solid type, without splitting real text. */
 class KineticTypeView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : AppCompatTextView(context, attrs) {
-    private val easing = PathInterpolator(.16f, 1f, .3f, 1f)
+    private val easing = PathInterpolator(.4f, 0f, .2f, 1f)
     var reveal: Float = 1f
         set(value) { field = value.coerceIn(0f, 1f); invalidate() }
 

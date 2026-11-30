@@ -23,7 +23,6 @@ class SpatialEntranceAnimator(private val root: ScrollView) {
     private var firstDraw: OneShotPreDrawListener? = null
     private var observing = false
     private val onScroll = ViewTreeObserver.OnScrollChangedListener {
-        updateDepth()
         revealVisible()
     }
 
@@ -38,8 +37,8 @@ class SpatialEntranceAnimator(private val root: ScrollView) {
         }
         collect(root)
         targets.forEach { view ->
-            view.alpha = if (view is KineticTypeView) 1f else 0f
-            view.translationY = 22f * root.resources.displayMetrics.density
+            view.alpha = if (view is KineticTypeView || view is ChessAtelierView) 1f else 0f
+            view.translationY = if (view is ChessAtelierView) 0f else 22f * root.resources.displayMetrics.density
             view.cameraDistance = 9000f * root.resources.displayMetrics.density
             view.rotationX = if (view is MaterialCardView) 9f else 0f
             view.rotationY = if (view is MaterialCardView) -4f else 0f
@@ -62,14 +61,8 @@ class SpatialEntranceAnimator(private val root: ScrollView) {
         root.viewTreeObserver.addOnScrollChangedListener(onScroll)
         firstDraw = OneShotPreDrawListener.add(root) {
             firstDraw = null
-            updateDepth()
             revealVisible()
         }
-    }
-
-    private fun updateDepth() {
-        root.findViewById<ChessAtelierView>(R.id.heroPiece)?.sceneParallax =
-            (root.scrollY.toFloat() / maxOf(root.height, 1)).coerceIn(0f, 1f)
     }
 
     private fun revealVisible() {
@@ -77,13 +70,13 @@ class SpatialEntranceAnimator(private val root: ScrollView) {
         val visible = pending.filter { it.getGlobalVisibleRect(rect) }
         visible.forEachIndexed { index, view ->
             pending.remove(view)
-            val delay = minOf(index * 35L, 210L)
+            val delay = minOf(index * 85L, 510L)
             view.animate().alpha(1f).translationY(0f).rotationX(0f).rotationY(0f)
-                .scaleX(1f).scaleY(1f).setStartDelay(delay).setDuration(550L)
+                .scaleX(1f).scaleY(1f).setStartDelay(delay).setDuration(900L)
                 .setInterpolator(easing).start()
             if (view is KineticTypeView) {
                 val type = ObjectAnimator.ofFloat(view, "reveal", 0f, 1f).apply {
-                    duration = 760L
+                    duration = 1700L
                     startDelay = delay
                     interpolator = android.view.animation.LinearInterpolator()
                 }
@@ -112,6 +105,5 @@ class SpatialEntranceAnimator(private val root: ScrollView) {
             if (view is KineticTypeView) view.reveal = 1f
         }
         pending.clear()
-        root.findViewById<ChessAtelierView>(R.id.heroPiece)?.sceneParallax = 0f
     }
 }
