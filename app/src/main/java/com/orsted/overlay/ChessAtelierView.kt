@@ -3,6 +3,12 @@ package com.orsted.overlay
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.animation.ValueAnimator
+import android.animation.ArgbEvaluator
+import android.os.SystemClock
+import android.provider.Settings
 import android.opengl.GLSurfaceView
 import android.util.AttributeSet
 import android.view.Gravity
@@ -21,12 +27,28 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
     private var pointer = MotionEvent.INVALID_POINTER_ID
     private var moved = false
     private var active = false
-    private val hint = TextView(context).apply {
-        setText(R.string.knight_rotate_hint)
-        textSize = 10f
-        gravity = Gravity.CENTER
-        setTextColor(Color.LTGRAY)
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    private val backdrop = KnightBackdropView(context)
+    private var lastInteraction = 0L
+    private var lastFrame = 0L
+    private var accentColor = Color.rgb(163,204,119)
+    private var textColor = Color.WHITE
+    private var paletteAnimator: ValueAnimator? = null
+    private val visibleBounds = Rect()
+    private val idleFrame = object : Runnable {
+        override fun run() {
+            if (!active || surface == null) return
+            val time=SystemClock.uptimeMillis()
+            val dt=if(lastFrame==0L) 0L else (time-lastFrame).coerceAtMost(100L)
+            lastFrame=time
+            if (surface != null && pointer == MotionEvent.INVALID_POINTER_ID &&
+                time-lastInteraction>2500L && getLocalVisibleRect(visibleBounds) &&
+                Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0f) {
+                renderer.rotate(dt/1000f*4f/.55f,0f)
+                backdrop.phase=(backdrop.phase+dt/90000f)%1f
+                surface?.requestRender()
+            }
+            postDelayed(this,33L)
+        }
     }
 
     init {
@@ -34,9 +56,12 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
         isFocusable = true
         isClickable = true
         contentDescription = context.getString(R.string.knight_accessibility)
+        addView(backdrop, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         if (manager.deviceConfigurationInfo.reqGlEsVersion >= 0x20000) {
             surface = GLSurfaceView(context).apply {
+                setZOrderOnTop(true)
+                holder.setFormat(PixelFormat.TRANSLUCENT)
                 setEGLContextClientVersion(2)
                 setEGLConfigChooser(8, 8, 8, 8, 16, 0)
                 preserveEGLContextOnPause = true
@@ -51,7 +76,6 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
                 setText(R.string.knight_unavailable); gravity = Gravity.CENTER
             }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
-        addView(hint, LayoutParams(LayoutParams.MATCH_PARENT, (28 * resources.displayMetrics.density).toInt(), Gravity.BOTTOM))
     }
 
     private fun showFallback() {
@@ -59,27 +83,41 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
         surface = null
         addView(TextView(context).apply {
             setText(R.string.knight_unavailable); gravity = Gravity.CENTER
-            setTextColor(this@ChessAtelierView.hint.currentTextColor)
+            setTextColor(textColor)
         }, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        hint.visibility = View.GONE
         contentDescription = context.getString(R.string.knight_unavailable)
     }
 
-    fun setScenePalette(color: Int, text: Int, background: Int) {
-        renderer.palette(color, background)
-        setBackgroundColor(background)
-        hint.setTextColor(text)
-        surface?.requestRender()
+    fun setScenePalette(color: Int, text: Int) {
+        paletteAnimator?.cancel()
+        val fromAccent=accentColor;val fromText=textColor
+        fun apply(fraction:Float) {
+            val evaluator=ArgbEvaluator()
+            accentColor=evaluator.evaluate(fraction,fromAccent,color) as Int
+            textColor=evaluator.evaluate(fraction,fromText,text) as Int
+            renderer.palette(accentColor,textColor)
+            backdrop.accent=accentColor;backdrop.ink=textColor;backdrop.invalidate()
+            surface?.requestRender()
+        }
+        if (active && Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0f) {
+            paletteAnimator=ValueAnimator.ofFloat(0f,1f).apply {
+                duration=520L;addUpdateListener { apply(it.animatedValue as Float) };start()
+            }
+        } else apply(1f)
     }
     fun resumeRenderer() {
         if (active) return
         active = true
         surface?.onResume()
         surface?.requestRender()
+        lastFrame=0L
+        removeCallbacks(idleFrame);post(idleFrame)
     }
     fun pauseRenderer() {
         if (!active) return
         active = false
+        removeCallbacks(idleFrame)
+        paletteAnimator?.end()
         pointer = MotionEvent.INVALID_POINTER_ID
         parent?.requestDisallowInterceptTouchEvent(false)
         surface?.onPause()
@@ -91,6 +129,7 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
         if (surface == null) return super.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                lastInteraction=SystemClock.uptimeMillis()
                 pointer = event.getPointerId(0)
                 lastX = event.x; lastY = event.y; moved = false
                 parent?.requestDisallowInterceptTouchEvent(true)
@@ -114,12 +153,18 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                lastInteraction=SystemClock.uptimeMillis()
                 if (event.actionMasked == MotionEvent.ACTION_UP && !moved) performClick()
                 pointer = MotionEvent.INVALID_POINTER_ID
                 parent?.requestDisallowInterceptTouchEvent(false)
             }
         }
         return true
+    }
+    override fun onDetachedFromWindow() {
+        removeCallbacks(idleFrame)
+        paletteAnimator?.cancel()
+        super.onDetachedFromWindow()
     }
     override fun performClick(): Boolean { super.performClick(); return true }
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
@@ -129,6 +174,7 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
     override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
         if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD || action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) {
+            lastInteraction=SystemClock.uptimeMillis()
             renderer.rotate(if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) 45f else -45f, 0f)
             surface?.requestRender()
             return true

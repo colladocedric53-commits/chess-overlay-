@@ -10,7 +10,7 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.*
 
-/** A solid beveled mesh with depth-tested faces, a turned pedestal and lit materials. */
+/** A solid beveled mesh with depth-tested faces, the original two-tier plinth and lit materials. */
 class KnightRenderer(private val onFailure: () -> Unit = {}) : GLSurfaceView.Renderer {
     private var failed = false
     private var program = 0
@@ -24,9 +24,10 @@ class KnightRenderer(private val onFailure: () -> Unit = {}) : GLSurfaceView.Ren
     private val rotation = FloatArray(16)
     private val rotationLock = Any()
     @Volatile private var accent = floatArrayOf(.64f, .8f, .47f)
-    @Volatile private var background = floatArrayOf(.078f, .082f, .094f)
     private var mvpLocation = 0
     private var mvLocation = 0
+    @Volatile private var ink = floatArrayOf(1f,1f,1f)
+    private var inkLocation = 0
     private var accentLocation = 0
     private var positionLocation = 0
     private var normalLocation = 0
@@ -35,12 +36,12 @@ class KnightRenderer(private val onFailure: () -> Unit = {}) : GLSurfaceView.Ren
     init {
         Matrix.setIdentityM(rotation, 0)
         Matrix.rotateM(rotation, 0, -8f, 1f, 0f, 0f)
-        Matrix.rotateM(rotation, 0, -24f, 0f, 1f, 0f)
+        Matrix.rotateM(rotation, 0, -6f, 0f, 1f, 0f)
     }
 
-    fun palette(color: Int, bg: Int) {
+    fun palette(color: Int, text: Int) {
         accent = floatArrayOf(android.graphics.Color.red(color)/255f, android.graphics.Color.green(color)/255f, android.graphics.Color.blue(color)/255f)
-        background = floatArrayOf(android.graphics.Color.red(bg)/255f, android.graphics.Color.green(bg)/255f, android.graphics.Color.blue(bg)/255f)
+        ink = floatArrayOf(android.graphics.Color.red(text)/255f,android.graphics.Color.green(text)/255f,android.graphics.Color.blue(text)/255f)
     }
 
     /** Rotate the model, never its translation, camera distance or scale. */
@@ -77,19 +78,23 @@ class KnightRenderer(private val onFailure: () -> Unit = {}) : GLSurfaceView.Ren
             varying vec3 vPosition;
             varying vec3 vNormal;
             varying float vMaterial;
+            varying float vHeight;
             void main() {
                 vPosition = (uMV * vec4(aPosition, 1.0)).xyz;
                 vNormal = mat3(uMV) * aNormal;
                 vMaterial = aMaterial;
+                vHeight = aPosition.y;
                 gl_Position = uMVP * vec4(aPosition, 1.0);
             }
         """.trimIndent()
         val fragment = """
             precision mediump float;
             uniform vec3 uAccent;
+            uniform vec3 uInk;
             varying vec3 vPosition;
             varying vec3 vNormal;
             varying float vMaterial;
+            varying float vHeight;
             void main() {
                 vec3 n = normalize(vNormal);
                 vec3 eye = normalize(-vPosition);
@@ -97,9 +102,9 @@ class KnightRenderer(private val onFailure: () -> Unit = {}) : GLSurfaceView.Ren
                 float diffuse = max(dot(n, light), 0.0);
                 float specular = pow(max(dot(n, normalize(light + eye)), 0.0), 48.0);
                 float rim = pow(1.0 - max(dot(n, eye), 0.0), 3.0);
-                vec3 metal = mix(uAccent * 0.30, vec3(0.8, 0.86, 0.9), 0.38);
+                vec3 metal = mix(uAccent * 0.60, uInk, clamp((vHeight + 1.1) * 0.35, 0.0, 0.8));
                 if (vMaterial > 0.5) metal = vec3(0.025, 0.035, 0.04);
-                vec3 color = metal * (0.3 + 0.8 * diffuse) + vec3(specular * 0.7) + uAccent * rim * 0.55;
+                vec3 color = metal * (0.55 + 0.45 * diffuse) + vec3(specular * 0.7) + uAccent * rim * 0.55;
                 gl_FragColor = vec4(color, 1.0);
             }
         """.trimIndent()
@@ -120,6 +125,7 @@ class KnightRenderer(private val onFailure: () -> Unit = {}) : GLSurfaceView.Ren
         mvpLocation = glGetUniformLocation(program, "uMVP")
         mvLocation = glGetUniformLocation(program, "uMV")
         accentLocation = glGetUniformLocation(program, "uAccent")
+        inkLocation = glGetUniformLocation(program, "uInk")
         positionLocation = glGetAttribLocation(program, "aPosition")
         normalLocation = glGetAttribLocation(program, "aNormal")
         materialLocation = glGetAttribLocation(program, "aMaterial")
@@ -138,8 +144,7 @@ class KnightRenderer(private val onFailure: () -> Unit = {}) : GLSurfaceView.Ren
 
     override fun onDrawFrame(gl: GL10?) {
         if (failed) return
-        val bg = background
-        glClearColor(bg[0], bg[1], bg[2], 1f)
+        glClearColor(0f, 0f, 0f, 0f)
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
         glUseProgram(program)
         synchronized(rotationLock) { System.arraycopy(rotation, 0, model, 0, 16) }
@@ -148,6 +153,7 @@ class KnightRenderer(private val onFailure: () -> Unit = {}) : GLSurfaceView.Ren
         glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
         glUniformMatrix4fv(mvLocation, 1, false, mv, 0)
         glUniform3fv(accentLocation, 1, accent, 0)
+        glUniform3fv(inkLocation, 1, ink, 0)
         vertices.position(0); glVertexAttribPointer(positionLocation, 3, GL_FLOAT, false, 28, vertices)
         vertices.position(3); glVertexAttribPointer(normalLocation, 3, GL_FLOAT, false, 28, vertices)
         vertices.position(6); glVertexAttribPointer(materialLocation, 1, GL_FLOAT, false, 28, vertices)
@@ -203,14 +209,32 @@ object KnightMesh {
             val a=point(i,r); val b=point(i,r+1); val c=point(j,r+1); val d=point(j,r)
             triangle(a,b,c); triangle(a,c,d)
         }
-        // Turned base: concentric rings joined into a watertight volume.
-        val base = listOf(-1.03f to 0f,-1.03f to .7f,-.96f to .76f,-.87f to .76f,
-            -.82f to .65f,-.77f to .63f,-.72f to .58f,-.68f to .55f,-.68f to 0f)
-        for (r in 0 until base.lastIndex) for (i in 0 until 64) {
-            fun p(ring:Int, step:Int):P { val (y,radius)=base[ring]; val angle=step*2.0*PI/64; return P((cos(angle)*radius).toFloat(),y,(sin(angle)*radius).toFloat()) }
-            val a=p(r,i); val b=p(r,i+1); val c=p(r+1,i+1); val d=p(r+1,i)
-            triangle(a,c,b); triangle(a,d,c)
+        // Preserve the old illustration's two rectangular base tiers, not a new turned chess base.
+        fun plinth(left:Float, top:Float, right:Float, bottom:Float) {
+            val x1=(left-108f)/90f; val x2=(right-108f)/90f
+            val y1=(110f-bottom)/90f; val y2=(110f-top)/90f
+            val a=P(x1,y1,.30f); val b=P(x2,y1,.30f); val c=P(x2,y2,.30f); val d=P(x1,y2,.30f)
+            val e=a.copy(z=-.30f); val f=b.copy(z=-.30f); val g=c.copy(z=-.30f); val h=d.copy(z=-.30f)
+            triangle(a,b,c); triangle(a,c,d); triangle(g,f,e); triangle(h,g,e)
+            triangle(e,f,b); triangle(e,b,a); triangle(b,f,g); triangle(b,g,c)
+            triangle(c,g,h); triangle(c,h,d); triangle(d,h,e); triangle(d,e,a)
         }
+        plinth(79f,174f,165f,184f)
+        plinth(69f,190f,174f,204f)
+        // The same engraved armor seams as the earlier Canvas knight, on both faces.
+        fun seam(x1:Float,y1:Float,x2:Float,y2:Float) {
+            val ax=(x1-108f)/90f; val ay=(110f-y1)/90f
+            val bx=(x2-108f)/90f; val by=(110f-y2)/90f
+            val length=sqrt((bx-ax).pow(2)+(by-ay).pow(2))
+            val nx=-(by-ay)/length*.006f; val ny=(bx-ax)/length*.006f
+            for (z in listOf(.253f,-.253f)) {
+                val a=P(ax+nx,ay+ny,z);val b=P(ax-nx,ay-ny,z)
+                val c=P(bx-nx,by-ny,z);val d=P(bx+nx,by+ny,z)
+                if (z>0) { triangle(a,b,c,1f);triangle(a,c,d,1f) }
+                else { triangle(c,b,a,1f);triangle(d,c,a,1f) }
+            }
+        }
+        seam(119f,63f,139f,100f);seam(139f,100f,119f,150f);seam(119f,150f,145f,164f)
         // Eyes exist on both actual faces, not a camera-facing billboard.
         triangle(P(-.27f,.30f,.252f),P(-.11f,.36f,.252f),P(-.31f,.40f,.252f),1f)
         triangle(P(-.31f,.40f,-.252f),P(-.11f,.36f,-.252f),P(-.27f,.30f,-.252f),1f)

@@ -40,6 +40,8 @@ class SitePickerActivity : AppCompatActivity() {
 
     private lateinit var sharedPrefs: SharedPreferences
 
+    private lateinit var uiSounds: UiSoundEffects
+    private var themeCrossfade: ThemeCrossfade? = null
     private var themeDialog: BottomSheetDialog? = null
     private var homeEntrance: SpatialEntranceAnimator? = null
     private data class HomeTheme(val name: String, val accent: String, val bg: String,
@@ -59,14 +61,17 @@ class SitePickerActivity : AppCompatActivity() {
         setContentView(R.layout.activity_picker)
 
         sharedPrefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        uiSounds = UiSoundEffects(this)
+        themeCrossfade = ThemeCrossfade(findViewById(R.id.pickerRoot))
 
         val chessComCard = findViewById<CardView>(R.id.chessComCard)
         val lichessCard = findViewById<CardView>(R.id.lichessCard)
         val desktopModeSwitch = findViewById<SwitchMaterial>(R.id.desktopModeSwitch)
 
         applyHomeTheme(sharedPrefs.getInt("home_theme", 0).coerceIn(homeThemes.indices))
-        findViewById<MaterialButton>(R.id.homeThemeButton).setOnClickListener { showHomeThemes() }
+        findViewById<MaterialButton>(R.id.homeThemeButton).setOnClickListener { uiSounds.play(UiSoundEffects.Cue.TAP); showHomeThemes() }
         findViewById<MaterialButton>(R.id.telegramButton).setOnClickListener {
+            uiSounds.play(UiSoundEffects.Cue.TAP)
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.telegram_url))))
             } catch (_: ActivityNotFoundException) {
@@ -74,6 +79,7 @@ class SitePickerActivity : AppCompatActivity() {
             }
         }
 
+        suppressDefaultClicks(findViewById(R.id.pickerRoot))
         val currentDesktop = sharedPrefs.getBoolean(KEY_DESKTOP, false)
         desktopModeSwitch.isChecked = currentDesktop
 
@@ -85,14 +91,17 @@ class SitePickerActivity : AppCompatActivity() {
         }
 
         chessComCard.setOnClickListener {
+            uiSounds.play(UiSoundEffects.Cue.SELECT)
             saveSelection("chess.com", desktopModeSwitch.isChecked)
         }
 
         lichessCard.setOnClickListener {
+            uiSounds.play(UiSoundEffects.Cue.SELECT)
             saveSelection("lichess.org", desktopModeSwitch.isChecked)
         }
 
         desktopModeSwitch.setOnCheckedChangeListener { _, isChecked ->
+            uiSounds.play(UiSoundEffects.Cue.TAP)
             sharedPrefs.edit().putBoolean(KEY_DESKTOP, isChecked).apply()
         }
     }
@@ -108,6 +117,7 @@ class SitePickerActivity : AppCompatActivity() {
 
     override fun onPause() {
         homeEntrance?.finish()
+        themeCrossfade?.finish()
         findViewById<ChessAtelierView>(R.id.heroPiece).pauseRenderer()
         super.onPause()
     }
@@ -156,7 +166,7 @@ class SitePickerActivity : AppCompatActivity() {
             if (view is ViewGroup) for (i in 0 until view.childCount) recolor(view.getChildAt(i))
         }
         recolor(root)
-        findViewById<ChessAtelierView>(R.id.heroPiece).setScenePalette(accent, text, background)
+        findViewById<ChessAtelierView>(R.id.heroPiece).setScenePalette(accent, text)
         findViewById<MaterialButton>(R.id.homeThemeButton).apply {
             this.text = getString(R.string.home_theme_selected, palette.name)
             backgroundTintList = ColorStateList.valueOf(accent)
@@ -168,6 +178,18 @@ class SitePickerActivity : AppCompatActivity() {
             strokeColor = ColorStateList.valueOf(Color.argb(120, Color.red(accent), Color.green(accent), Color.blue(accent)))
             backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
         }
+    }
+
+    private fun suppressDefaultClicks(view:View) {
+        view.isSoundEffectsEnabled=false
+        if(view is ViewGroup) for(i in 0 until view.childCount) suppressDefaultClicks(view.getChildAt(i))
+    }
+
+    private fun changeHomeTheme(index:Int) {
+        homeEntrance?.finish()
+        uiSounds.play(UiSoundEffects.Cue.THEME)
+        if(motionAllowed()) themeCrossfade?.change { applyHomeTheme(index) }
+        else applyHomeTheme(index)
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -246,7 +268,7 @@ class SitePickerActivity : AppCompatActivity() {
             rows.add(row)
             row.setOnClickListener {
                 sharedPrefs.edit().putInt("home_theme", index).apply()
-                applyHomeTheme(index)
+                changeHomeTheme(index)
                 dialog.dismiss()
             }
         }
@@ -255,9 +277,10 @@ class SitePickerActivity : AppCompatActivity() {
             setTextColor(if (selected == 6) Color.WHITE else Color.parseColor("#091711"))
             backgroundTintList = ColorStateList.valueOf(accent)
             cornerRadius = dp(14)
-            setOnClickListener { dialog.dismiss() }
+            setOnClickListener { uiSounds.play(UiSoundEffects.Cue.TAP); dialog.dismiss() }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(content) }
+        suppressDefaultClicks(content)
         dialog.setContentView(scroll)
         dialog.setOnShowListener {
             val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
@@ -280,6 +303,8 @@ class SitePickerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        themeCrossfade?.finish()
+        uiSounds.release()
         homeEntrance?.finish()
         themeDialog?.dismiss()
         super.onDestroy()

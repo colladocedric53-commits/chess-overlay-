@@ -68,6 +68,23 @@ class DesignContract(unittest.TestCase):
         manifest = (ROOT / 'app/src/main/AndroidManifest.xml').read_text()
         self.assertNotIn('android.permission.CAMERA', manifest)
 
+    def test_transparent_knight_idle_and_theme_feedback(self):
+        java = ROOT / 'app/src/main/java/com/orsted/overlay'
+        scene = (java / 'ChessAtelierView.kt').read_text()
+        renderer = (java / 'KnightRenderer.kt').read_text()
+        self.assertIn('PixelFormat.TRANSLUCENT', scene)
+        self.assertIn('setZOrderOnTop(true)', scene)
+        self.assertNotIn('knight_rotate_hint', scene)
+        self.assertIn('removeCallbacks(idleFrame)', scene)
+        self.assertIn('time-lastInteraction>2500L', scene)
+        self.assertIn('glClearColor(0f, 0f, 0f, 0f)', renderer)
+        self.assertIn('plinth(79f,174f,165f,184f)', renderer)
+        self.assertIn('plinth(69f,190f,174f,204f)', renderer)
+        activity = (java / 'SitePickerActivity.kt').read_text()
+        self.assertIn('ThemeCrossfade', activity)
+        self.assertIn('UiSoundEffects.Cue.THEME', activity)
+        self.assertIn('UiSoundEffects.Cue.SELECT', activity)
+
 
 if __name__ == '__main__':
     unittest.main()

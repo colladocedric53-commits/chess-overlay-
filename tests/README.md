@@ -67,16 +67,19 @@ when leaving the screen or changing themes. System animation scale zero and
 TalkBack touch exploration skip this entrance.
 
 The knight now uses a real OpenGL ES 2.0 renderer: solid triangulated front/back
-faces, beveled side rings, a turned 64-segment pedestal, geometric eyes and lit
+faces, beveled side rings, the original two-tier rectangular plinth, geometric eyes and lit
 metal shading. One-finger movement rotates the model about fixed camera-space
 axes; translation, scale and camera distance never change. The viewport does not
-move with the gesture and has no scroll-parallax or automatic spin. Drag outside
+move with the gesture and has no scroll-parallax or pan. Slow idle yaw resumes 2.5 seconds after
+interaction ends (and stops with system motion disabled). Drag outside
 the viewport to scroll the page. Multi-touch does not pan or zoom. Accessibility
 scroll actions rotate left/right.
 
-Rendering is on demand after touch, resize, theme or resume, not a permanent
-60fps loop. The GL surface pauses with the activity. Unsupported GLES devices
-show a text fallback. No camera/sensor/headset permissions are needed. Overlay
+Rendering uses a transparent RGBA GL surface over the restored glow/grid/orbit
+backdrop; it does not clear to an opaque black rectangle. Slow idle rotation
+requests frames at at most 30fps while visible and active, not a permanent 60fps
+loop. The GL surface pauses with the activity. Unsupported GLES devices show a
+text fallback. No visible swipe instruction is present. No camera/sensor/headset permissions are needed. Overlay
 changes are limited to slowing the presentation timeline.
 
 Device checks still needed: cold launch, all seven themes, large fonts, long
@@ -84,3 +87,23 @@ wrapped headlines, rotate/background during a reveal, rapid footer scrolling,
 and opening the theme sheet before animations finish. Verify controls remain
 readable and clickable. Check system animation scale zero and browser reduced
 motion. Static tests do not verify animation appearance or mobile frame rate.
+
+
+## Theme transitions and UI feedback
+
+Native theme changes crossfade a bounded (maximum one million pixel) viewport
+snapshot over 520ms, plus a background drawable transition. The transparent GL
+mesh and backdrop interpolate palette colors on the same duration. All snapshots
+and animations are removed/completed when interrupted, paused or destroyed;
+reduced motion applies changes immediately. Overlay theme variables interpolate
+using requestAnimationFrame over 520ms, with interruption and reduced-motion paths.
+
+Native tap, platform-selection and theme cues are short generated PCM samples,
+preloaded through SoundPool. They respect Android silent/vibrate, system volume
+and the system sound-effects preference. The overlay uses short Web Audio cues
+only after interaction and honors its existing Lite/Smooth sound suppression.
+No continuous music or network audio downloads. Check visual blending on the
+actual device (transparent SurfaceView compositing is device-dependent), especially
+scrolling the model under toolbars and opening the theme sheet while it spins.
+Verify rapid theme changes, all seven palettes, native controls during crossfade,
+muted/silent audio, and navigation while a selection sound is playing.

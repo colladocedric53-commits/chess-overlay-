@@ -19,7 +19,8 @@ class KnightMeshTest {
     @Test fun meshIsVolumetricAndHasTwoLitFaces() {
         val mesh = KnightMesh.build()
         val zs = (mesh.indices step 7).map { mesh[it+2] }
-        assertTrue(zs.max() - zs.min() > 1.4f)
+        assertTrue(zs.max() - zs.min() > .5f)
+        assertTrue(zs.max() - zs.min() < .8f)
         assertTrue((mesh.indices step 7).any { abs(mesh[it+2]-.25f)<.00001f && mesh[it+5]>.99f })
         assertTrue((mesh.indices step 7).any { abs(mesh[it+2]+.25f)<.00001f && mesh[it+5]<-.99f })
     }

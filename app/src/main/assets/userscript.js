@@ -774,23 +774,84 @@ function shadeHex(hex, amt) {
     b = Math.round((t - b) * p + b);
     return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
 }
-function applyTheme() {
+let themeTransitionFrame = 0;
+function parseThemeColor(value) {
+    const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value.trim());
+    if (hex) {
+        let s = hex[1];
+        if (s.length === 3) s = s.split('').map(c => c + c).join('');
+        return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16), 1];
+    }
+    const rgb = /^rgba?\(([^)]+)\)$/.exec(value.trim());
+    if (!rgb) return null;
+    const channels = rgb[1].split(',').map(Number);
+    return channels.length === 3 ? channels.concat(1) : channels;
+}
+function animateThemeColors(root, values, animate) {
+    if (themeTransitionFrame) cancelAnimationFrame(themeTransitionFrame);
+    themeTransitionFrame = 0;
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!animate || reduce || document.hidden) {
+        Object.entries(values).forEach(([key, value]) => root.style.setProperty(key, value));
+        return;
+    }
+    const computed = getComputedStyle(root);
+    const colors = Object.entries(values).map(([key, value]) => ({
+        key, value, from: parseThemeColor(computed.getPropertyValue(key)), to: parseThemeColor(value)
+    }));
+    const started = performance.now();
+    function frame(time) {
+        const t = Math.min(1, Math.max(0, (time - started) / 520));
+        const progress = t * t * (3 - 2 * t);
+        colors.forEach(({ key, value, from, to }) => {
+            if (t === 1 || !from || !to) { root.style.setProperty(key, value); return; }
+            const c = from.map((n, i) => n + (to[i] - n) * progress);
+            root.style.setProperty(key, 'rgba(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',' + c[3].toFixed(4) + ')');
+        });
+        themeTransitionFrame = t < 1 ? requestAnimationFrame(frame) : 0;
+    }
+    themeTransitionFrame = requestAnimationFrame(frame);
+}
+function playUiSound(kind) {
+    if (useLiteMode || useSmoothMode) return;
+    try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        const t = audioCtx.currentTime;
+        const duration = kind === 'theme' ? .13 : .055;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(kind === 'theme' ? 660 : 740, t);
+        if (kind === 'theme') osc.frequency.exponentialRampToValueAtTime(990, t + .09);
+        gain.gain.setValueAtTime(.0001, t);
+        gain.gain.exponentialRampToValueAtTime(.045, t + .004);
+        gain.gain.exponentialRampToValueAtTime(.0001, t + duration);
+        wireCleanup(osc, gain);
+        osc.start(t); osc.stop(t + duration + .01);
+    } catch (e) { /* Sound feedback must never block an interaction. */ }
+}
+function applyTheme(animate = false) {
     const root = document.documentElement;
-    root.style.setProperty('--kc-primary', theme.primary);
-    root.style.setProperty('--kc-bg', theme.bg);
-    root.style.setProperty('--kc-bg-2', shadeHex(theme.bg, 12));
     const light = getContrastYIQ(theme.bg) === '#000000';
-    root.style.setProperty('--kc-glass', light ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.06)');
-    root.style.setProperty('--kc-border', light ? 'rgba(0,0,0,0.14)' : 'rgba(255,255,255,0.10)');
-    root.style.setProperty('--kc-text', theme.text);
-    root.style.setProperty('--kc-arrow', theme.arrow);
-    root.style.setProperty('--kc-btn-text', getContrastYIQ(theme.primary));
-    root.style.setProperty('--kc-grad-1', shadeHex(theme.primary, 38));
-    root.style.setProperty('--kc-grad-2', shadeHex(theme.primary, -22));
+    animateThemeColors(root, {
+        '--kc-primary': theme.primary,
+        '--kc-bg': theme.bg,
+        '--kc-bg-2': shadeHex(theme.bg, 12),
+        '--kc-glass': light ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.06)',
+        '--kc-border': light ? 'rgba(0,0,0,0.14)' : 'rgba(255,255,255,0.10)',
+        '--kc-text': theme.text,
+        '--kc-arrow': theme.arrow,
+        '--kc-btn-text': getContrastYIQ(theme.primary),
+        '--kc-grad-1': shadeHex(theme.primary, 38),
+        '--kc-grad-2': shadeHex(theme.primary, -22)
+    }, animate);
     const p = document.getElementById(PANEL_ID);
-    if (p) { p.style.color = theme.text; }
+    if (p) p.style.color = 'var(--kc-text)';
     GM_setValue('orsted_theme', JSON.stringify(theme));
 }
+
 function injectStyles() {
     if (document.getElementById('orsted-styles')) return;
     const style = document.createElement('style');
@@ -1063,6 +1124,12 @@ function buildPanel() {
     html += '<div class="kc-divider"></div><div id="kc-info" class="kc-info"></div><div id="kc-engine-retry-row"><span id="kc-engine-retry">Retry engine</span></div><div id="kc-body" class="kc-body"><span id="kc-status">Enter key to start…</span><div id="kc-move-0" class="kc-move-row kc-best"><span id="kc-san-0" class="kc-san" style="color:var(--kc-primary); font-size:14px;"></span><span id="kc-eval-0" class="kc-eval-badge" style="color:var(--kc-text); font-size:12px; font-family:monospace;"></span></div><div id="kc-move-1" class="kc-move-row"><span id="kc-san-1" class="kc-san" style="color:var(--kc-primary); font-size:14px;"></span><span id="kc-eval-1" class="kc-eval-badge" style="color:var(--kc-text); font-size:12px; font-family:monospace;"></span></div></div></div>';
     panel.innerHTML = html;
     document.body.appendChild(panel);
+    panel.addEventListener('click', e => {
+        if (e.target.closest && e.target.closest('button, a, .kc-tab, #kc-toggle')) playUiSound('tap');
+    });
+    panel.addEventListener('change', e => {
+        if (e.target.matches && e.target.matches('input[type="checkbox"], input[type="range"]')) playUiSound('tap');
+    });
     applyTheme();
     const header = document.getElementById('kc-header');
     const toggleBtn = document.getElementById('kc-toggle');
@@ -1140,15 +1207,19 @@ function buildPanel() {
         modal.addEventListener('click', (e) => {
             const opt = e.target.closest ? e.target.closest('.kc-theme-opt') : null;
             if (opt) {
+                playUiSound('theme');
                 const key = opt.getAttribute('data-theme');
                 if (THEMES[key]) {
                     theme = { primary: THEMES[key].primary, bg: THEMES[key].bg, text: THEMES[key].text, arrow: THEMES[key].arrow };
-                    applyTheme();
+                    applyTheme(true);
                 }
                 modal.classList.remove('kc-modal-open');
                 return;
             }
-            if (e.target.id === 'kc-modal-close' || e.target === modal) modal.classList.remove('kc-modal-open');
+            if (e.target.id === 'kc-modal-close' || e.target === modal) {
+                playUiSound('tap');
+                modal.classList.remove('kc-modal-open');
+            }
         });
     }
     document.getElementById('kc-theme-btn').addEventListener('click', () => {

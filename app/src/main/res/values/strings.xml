@@ -37,7 +37,6 @@ Make this board your territory.</string>
     <string name="theme_selected">%1$s · SELECTED</string>
     <string name="theme_preview_label">BOARD / PREVIEW</string>
     <string name="theme_close">BACK TO COMMAND</string>
-    <string name="knight_rotate_hint">SWIPE KNIGHT TO ROTATE · SCROLL OUTSIDE THE VIEW</string>
     <string name="knight_accessibility">3D knight. Swipe to rotate. Accessibility scroll actions rotate left or right.</string>
     <string name="knight_unavailable">3D rendering is unavailable on this device.</string>
 </resources>
