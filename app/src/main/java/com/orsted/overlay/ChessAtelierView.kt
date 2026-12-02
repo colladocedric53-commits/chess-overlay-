@@ -12,6 +12,7 @@ import android.provider.Settings
 import android.opengl.GLSurfaceView
 import android.util.AttributeSet
 import android.view.Gravity
+import android.view.VelocityTracker
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
@@ -25,6 +26,8 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
     private var lastX = 0f
     private var lastY = 0f
     private var pointer = MotionEvent.INVALID_POINTER_ID
+    private val momentum = RotationMomentum()
+    private var velocityTracker: VelocityTracker? = null
     private var moved = false
     private var active = false
     private val backdrop = KnightBackdropView(context)
@@ -40,14 +43,23 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
             val time=SystemClock.uptimeMillis()
             val dt=if(lastFrame==0L) 0L else (time-lastFrame).coerceAtMost(100L)
             lastFrame=time
-            if (surface != null && pointer == MotionEvent.INVALID_POINTER_ID &&
-                time-lastInteraction>2500L && getLocalVisibleRect(visibleBounds) &&
-                Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0f) {
-                renderer.rotate(dt/1000f*4f/.55f,0f)
-                backdrop.phase=(backdrop.phase+dt/90000f)%1f
-                surface?.requestRender()
+            val visible = getLocalVisibleRect(visibleBounds)
+            val motionAllowed = Settings.Global.getFloat(context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0f
+            if (!visible || !motionAllowed) momentum.stop()
+            if (visible && motionAllowed && pointer == MotionEvent.INVALID_POINTER_ID) {
+                if (momentum.running) {
+                    val (dx,dy)=momentum.step(dt/1000f)
+                    renderer.rotate(dx,dy)
+                    lastInteraction=time
+                    surface?.requestRender()
+                } else if (time-lastInteraction>2500L) {
+                    renderer.rotate(dt/1000f*4f/.55f,0f)
+                    backdrop.phase=(backdrop.phase+dt/90000f)%1f
+                    surface?.requestRender()
+                }
             }
-            postDelayed(this,33L)
+            postOnAnimation(this)
         }
     }
 
@@ -114,6 +126,8 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
         removeCallbacks(idleFrame);post(idleFrame)
     }
     fun pauseRenderer() {
+        momentum.stop()
+        velocityTracker?.recycle(); velocityTracker=null
         if (!active) return
         active = false
         removeCallbacks(idleFrame)
@@ -127,6 +141,12 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (surface == null) return super.onTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            momentum.stop()
+            velocityTracker?.recycle()
+            velocityTracker=VelocityTracker.obtain()
+        }
+        velocityTracker?.addMovement(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 lastInteraction=SystemClock.uptimeMillis()
@@ -150,10 +170,21 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
                     val index = if (event.actionIndex == 0) 1 else 0
                     pointer = event.getPointerId(index)
                     lastX=event.getX(index); lastY=event.getY(index)
+                    velocityTracker?.clear()
+                    velocityTracker?.addMovement(event)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 lastInteraction=SystemClock.uptimeMillis()
+                if (event.actionMasked == MotionEvent.ACTION_UP && moved &&
+                    Settings.Global.getFloat(context.contentResolver,Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0f) {
+                    velocityTracker?.let { tracker ->
+                        tracker.computeCurrentVelocity(1000)
+                        val density=resources.displayMetrics.density
+                        momentum.release(tracker.getXVelocity(pointer)/density,tracker.getYVelocity(pointer)/density)
+                    }
+                } else momentum.stop()
+                velocityTracker?.recycle();velocityTracker=null
                 if (event.actionMasked == MotionEvent.ACTION_UP && !moved) performClick()
                 pointer = MotionEvent.INVALID_POINTER_ID
                 parent?.requestDisallowInterceptTouchEvent(false)
@@ -163,6 +194,8 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
     override fun onDetachedFromWindow() {
         removeCallbacks(idleFrame)
+        momentum.stop()
+        velocityTracker?.recycle();velocityTracker=null
         paletteAnimator?.cancel()
         super.onDetachedFromWindow()
     }
@@ -174,6 +207,7 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
     override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
         if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD || action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) {
+            momentum.stop()
             lastInteraction=SystemClock.uptimeMillis()
             renderer.rotate(if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) 45f else -45f, 0f)
             surface?.requestRender()

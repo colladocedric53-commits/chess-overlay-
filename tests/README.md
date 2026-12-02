@@ -107,3 +107,9 @@ actual device (transparent SurfaceView compositing is device-dependent), especia
 scrolling the model under toolbars and opening the theme sheet while it spins.
 Verify rapid theme changes, all seven palettes, native controls during crossfade,
 muted/silent audio, and navigation while a selection sound is playing.
+
+Knight flick inertia uses Android VelocityTracker release velocity in dp/second,
+including direction, with exponential friction (about 0.46s velocity half-life).
+Integration is refresh-rate independent and frames follow vsync. Touch-down,
+cancel, lifecycle pause, loss of visibility, and reduced motion stop momentum.
+Idle rotation resumes only after the coast settles and the idle delay elapses.
