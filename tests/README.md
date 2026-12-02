@@ -113,3 +113,10 @@ including direction, with exponential friction (about 0.46s velocity half-life).
 Integration is refresh-rate independent and frames follow vsync. Touch-down,
 cancel, lifecycle pause, loss of visibility, and reduced motion stop momentum.
 Idle rotation resumes only after the coast settles and the idle delay elapses.
+
+Tap/hold now applies stronger exponential drag (6/s), without zeroing the release
+velocity; a deliberate new drag takes direct control. A tap's brake persists on
+release. Idle yaw also brakes to rest on contact. Original procedural seamless
+hammer-whirl Foley follows measured rotation speed, with smoothed bounded gain
+and speed-linked pitch. Idle yaw is silent; mute/system effects settings suppress
+playback, and pause/invisibility/detach stop audio. No film audio is included.

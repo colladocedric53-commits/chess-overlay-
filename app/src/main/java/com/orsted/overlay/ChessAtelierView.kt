@@ -28,6 +28,10 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
     private var pointer = MotionEvent.INVALID_POINTER_ID
     private val momentum = RotationMomentum()
     private var velocityTracker: VelocityTracker? = null
+    private var spinSound: KnightSpinSound? = null
+    private var dragSpeed = 0f
+    private var lastDragTime = 0L
+    private var idleSpinning = false
     private var moved = false
     private var active = false
     private val backdrop = KnightBackdropView(context)
@@ -47,18 +51,27 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
             val motionAllowed = Settings.Global.getFloat(context.contentResolver,
                 Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0f
             if (!visible || !motionAllowed) momentum.stop()
-            if (visible && motionAllowed && pointer == MotionEvent.INVALID_POINTER_ID) {
+            var audibleSpeed = 0f
+            idleSpinning = false
+            if (visible && motionAllowed) {
                 if (momentum.running) {
                     val (dx,dy)=momentum.step(dt/1000f)
                     renderer.rotate(dx,dy)
+                    audibleSpeed = momentum.speed
                     lastInteraction=time
                     surface?.requestRender()
-                } else if (time-lastInteraction>2500L) {
+                } else if (pointer == MotionEvent.INVALID_POINTER_ID && time-lastInteraction>2500L) {
+                    idleSpinning = true
                     renderer.rotate(dt/1000f*4f/.55f,0f)
                     backdrop.phase=(backdrop.phase+dt/90000f)%1f
                     surface?.requestRender()
                 }
             }
+            if (visible && pointer != MotionEvent.INVALID_POINTER_ID && time-lastDragTime<80L) {
+                audibleSpeed = maxOf(audibleSpeed,dragSpeed)
+            }
+            if (visible && motionAllowed) spinSound?.update(audibleSpeed,dt/1000f)
+            else spinSound?.stop()
             postOnAnimation(this)
         }
     }
@@ -91,6 +104,7 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
 
     private fun showFallback() {
+        spinSound?.stop()
         surface?.let { removeView(it) }
         surface = null
         addView(TextView(context).apply {
@@ -120,12 +134,15 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
     fun resumeRenderer() {
         if (active) return
         active = true
+        if (spinSound == null && surface != null) spinSound = KnightSpinSound(context)
         surface?.onResume()
         surface?.requestRender()
         lastFrame=0L
         removeCallbacks(idleFrame);post(idleFrame)
     }
     fun pauseRenderer() {
+        spinSound?.stop()
+        dragSpeed=0f; idleSpinning=false
         momentum.stop()
         velocityTracker?.recycle(); velocityTracker=null
         if (!active) return
@@ -142,7 +159,10 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (surface == null) return super.onTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            momentum.stop()
+            if (idleSpinning && !momentum.running) momentum.release(4f/.55f,0f)
+            momentum.brake()
+            dragSpeed=0f
+            lastDragTime=SystemClock.uptimeMillis()
             velocityTracker?.recycle()
             velocityTracker=VelocityTracker.obtain()
         }
@@ -159,7 +179,16 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
                 if (index >= 0) {
                     val x = event.getX(index); val y = event.getY(index)
                     val dx = x-lastX; val dy = y-lastY
-                    if (dx*dx+dy*dy > 1f) moved = true
+                    if (dx*dx+dy*dy > 1f) {
+                        moved = true
+                        // A deliberate drag takes control; stationary contact only brakes.
+                        momentum.stop()
+                    }
+                    val now=SystemClock.uptimeMillis()
+                    velocityTracker?.computeCurrentVelocity(1000)
+                    dragSpeed=kotlin.math.hypot(velocityTracker?.getXVelocity(pointer) ?: 0f,
+                        velocityTracker?.getYVelocity(pointer) ?: 0f)/resources.displayMetrics.density
+                    lastDragTime=now
                     renderer.rotate(dx/resources.displayMetrics.density, dy/resources.displayMetrics.density)
                     surface?.requestRender()
                     lastX=x; lastY=y
@@ -183,7 +212,8 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
                         val density=resources.displayMetrics.density
                         momentum.release(tracker.getXVelocity(pointer)/density,tracker.getYVelocity(pointer)/density)
                     }
-                } else momentum.stop()
+                } else if (event.actionMasked == MotionEvent.ACTION_CANCEL) momentum.stop()
+                else momentum.brake()
                 velocityTracker?.recycle();velocityTracker=null
                 if (event.actionMasked == MotionEvent.ACTION_UP && !moved) performClick()
                 pointer = MotionEvent.INVALID_POINTER_ID
@@ -194,6 +224,7 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
     override fun onDetachedFromWindow() {
         removeCallbacks(idleFrame)
+        spinSound?.release();spinSound=null
         momentum.stop()
         velocityTracker?.recycle();velocityTracker=null
         paletteAnimator?.cancel()

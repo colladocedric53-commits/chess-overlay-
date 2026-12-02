@@ -21,6 +21,18 @@ class RotationMomentumTest {
         repeat(120) { bx+=b.step(1f/120f).first }
         assertEquals(ax,bx,.01f);assertEquals(a.x,b.x,.01f)
     }
+    @Test fun brakeDeceleratesWithoutInstantStop() {
+        val coast=RotationMomentum().apply { release(1000f,-500f) }
+        val brake=RotationMomentum().apply { release(1000f,-500f);brake() }
+        assertEquals(1000f,brake.x,0f)
+        val delta=brake.step(.016f)
+        coast.step(.016f)
+        assertTrue(delta.first>0f && delta.second<0f)
+        assertTrue(brake.running)
+        assertTrue(brake.speed<coast.speed)
+        repeat(180) { brake.step(.016f) }
+        assertFalse(brake.running)
+    }
     @Test fun settlesAndCanBeInterrupted() {
         val m=RotationMomentum().apply { release(2000f,500f) }
         repeat(1000) { m.step(.016f) }
