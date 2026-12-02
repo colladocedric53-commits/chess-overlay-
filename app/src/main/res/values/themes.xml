@@ -7,14 +7,15 @@
         <item name="android:windowBackground">@color/orsted_background</item>
         <item name="android:colorBackground">@color/orsted_background</item>
         <item name="android:textColor">@color/orsted_text</item>
+        <item name="android:windowLightStatusBar">false</item>
         <item name="android:statusBarColor">@color/orsted_background</item>
         <item name="android:navigationBarColor">@color/orsted_background</item>
     </style>
     
     <style name="OrstedCard">
         <item name="cardBackgroundColor">@color/orsted_card</item>
-        <item name="cardCornerRadius">16dp</item>
-        <item name="cardElevation">8dp</item>
+        <item name="cardCornerRadius">22dp</item>
+        <item name="cardElevation">2dp</item>
     </style>
     
     <style name="OrstedText" parent="TextAppearance.Material3.BodyLarge">
