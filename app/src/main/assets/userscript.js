@@ -26,6 +26,11 @@ const SUPPORT_URL = 'https://t.me/orstedph';
 const CLIENT_VERSION = '1.0.24';
 const CACHE_MAX = 10;
 const ARROW_MOVETIME_MS = 250;
+const BULLET_MOVETIME_MS = 80;
+const ENGINE_HASH_MB = 16;
+const TICK_MS = 100;
+const TICK_THROTTLE_MS = 80;
+const FORCED_TICK_THROTTLE_MS = 50;
 const ARROW_MULTIPV = 7;
 const ENGINE_URL = "https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js";
 function deriveHwid() {
@@ -81,9 +86,13 @@ let useLiteMode = GM_getValue('orsted_lite', false);
 let storedExpiryDate = GM_getValue('orsted_expiry', '');
 let licenseKey = GM_getValue('orsted_key', '') || '';
 if (licenseKey.length > 50) { licenseKey = ''; GM_setValue('orsted_key', ''); }
-// TEMPORARY BYPASS FOR TESTING
-let hasSubmittedKey = true; 
-let isKeyValid = true;
+let hasSubmittedKey = false;
+let isKeyValid = false;
+let licenseSession = null;
+let refreshLicense = null;
+function hasLicenseAccess() {
+    return !!licenseSession && licenseSession.allowed();
+}
 let isDragging = false;
 let hasDragged = false;
 let dragStartX, dragStartY;
@@ -128,6 +137,115 @@ function orstedClearTimeout(id) {
         window.__orstedActiveIntervals = orstedPendingTimers.size;
     }
 }
+// Short, memory-only authorization leases. Persistent cache is never an unlock.
+function createLicenseSession(options) {
+    const { request, grant, revoke, schedule, cancel, now, monotonic } = options;
+    let generation = 0;
+    let currentKey = '';
+    let deadline = 0;
+    let monotonicDeadline = 0;
+    let refreshTimer = null;
+    let expiryTimer = null;
+    let requestTimer = null;
+    let authorized = false;
+    const REFRESH_MS = 60000;
+    const LEASE_MS = 75000;
+
+    function clearTimer(id) { if (id !== null) cancel(id); }
+    function clearTimers() {
+        clearTimer(refreshTimer); clearTimer(expiryTimer); clearTimer(requestTimer);
+        refreshTimer = expiryTimer = requestTimer = null;
+    }
+    function lock(message, detail = '') {
+        generation++;
+        clearTimers();
+        authorized = false;
+        deadline = monotonicDeadline = 0;
+        revoke(message, detail);
+    }
+    function allowed() {
+        if (authorized && (now() >= deadline || monotonic() >= monotonicDeadline)) {
+            lock('License check required.', 'Session expired. Tap Enter to validate.');
+        }
+        return authorized;
+    }
+    function validate(key, background = false) {
+        const sameKey = key === currentKey;
+        currentKey = key;
+        if (!background || !sameKey) lock('Validating key…');
+        clearTimer(refreshTimer);
+        clearTimer(requestTimer);
+        refreshTimer = requestTimer = null;
+        const token = ++generation;
+        if (!key) { lock('Enter key to start…'); return; }
+        const isCurrent = () => token === generation && key === currentKey;
+        function fail(message, detail = '', retry = false) {
+            if (!isCurrent()) return;
+            lock(message, detail);
+            if (retry) {
+                const retryGeneration = generation;
+                refreshTimer = schedule(() => {
+                    if (generation === retryGeneration) validate(currentKey);
+                }, 15000);
+            }
+        }
+        requestTimer = schedule(() => fail('Validation timed out.', 'Access paused. Retrying…', true), 16000);
+        function send(migrate) {
+            try {
+                request(key, migrate, response => {
+                    if (!isCurrent()) return;
+                    if (response.status === 403 && !migrate && options.canMigrate) {
+                        send(true);
+                        return;
+                    }
+                    if (response.status !== 200) {
+                        const messages = {
+                            401: ['Invalid or Expired.', 'Check your key.'],
+                            403: ['Locked to another device.', 'Contact support to reset.'],
+                            426: ['Update required.', 'Please update the app or script.'],
+                            429: ['Too many requests.', 'Wait before pressing Enter again.']
+                        };
+                        const message = messages[response.status] || ['License server unavailable.', 'Access paused. Retrying…'];
+                        fail(message[0], message[1], response.status >= 500);
+                        return;
+                    }
+                    let payload;
+                    try { payload = JSON.parse(response.responseText); } catch (e) {
+                        fail('Invalid validation response.', 'Access remains locked.'); return;
+                    }
+                    const expiry = typeof payload?.expires_at === 'string' ? Date.parse(payload.expires_at) : NaN;
+                    if (payload?.valid !== true || !Number.isFinite(expiry) || expiry <= now()) {
+                        fail('Invalid or Expired.', 'No valid license expiry returned.'); return;
+                    }
+                    clearTimers();
+                    // Invalidate duplicate callbacks from this completed request.
+                    generation++;
+                    authorized = true;
+                    const remaining = Math.min(LEASE_MS, expiry - now());
+                    deadline = now() + remaining;
+                    monotonicDeadline = monotonic() + remaining;
+                    const sessionGeneration = generation;
+                    expiryTimer = schedule(() => {
+                        // A background refresh does not extend the current lease
+                        // until a fresh, successful server response arrives.
+                        if (authorized) lock('License check required.', 'License expired or validation overdue.');
+                    }, remaining);
+                    if (remaining > REFRESH_MS) {
+                        refreshTimer = schedule(() => {
+                            if (generation === sessionGeneration) validate(currentKey, true);
+                        }, REFRESH_MS);
+                    }
+                    grant(payload, background);
+                }, () => fail('Network error.', 'Access paused. Retrying…', true));
+            } catch (e) {
+                fail('Network error.', 'Access paused. Retrying…', true);
+            }
+        }
+        send(false);
+    }
+    return { validate, allowed, stop: () => lock('License check required.', 'Resume to validate your key.') };
+}
+
 let engineInitInFlight = false;
 let goSeq = 0;
 let lastBestmoveSeq = 0;
@@ -145,10 +263,12 @@ window.__orstedRematchCount = 0;
 window.__orstedEmptyResultCount = 0;
 window.__orstedFenRejectCode = 0;
 
-const LC_CONFLICT_MAX_MS = 700;
-const BOARD_COLLIDE_MAX_MS = 1200;
+const LC_CONFLICT_MAX_MS = 500;
+const BOARD_COLLIDE_MAX_MS = 500;
 const INVALID_HINT_MS = 1500;
 const INVALID_PASS_MS = 2500;
+function collideMaxMs() { return useBulletMode ? 250 : BOARD_COLLIDE_MAX_MS; }
+function conflictMaxMs() { return useBulletMode ? 250 : LC_CONFLICT_MAX_MS; }
 const ENGINE_INIT_MAX_MS = 20000;
 const ENGINE_KICK_MIN_MS = 3000;
 const WORKER_HANDSHAKE_MS = 10000;
@@ -294,7 +414,7 @@ function ensureMoveListObserver() {
         if (!isMoveAppend) return;
         if (!useBulletMode) return;
         const now = Date.now();
-        if (now - lastForcedTickAt < 200) return;
+        if (now - lastForcedTickAt < FORCED_TICK_THROTTLE_MS) return;
         lastForcedTickAt = now;
         tick(true);
     });
@@ -323,9 +443,11 @@ const THEMES = {
     emerald: { primary: '#2ecc71', bg: '#112b1d', text: '#ffffff', arrow: '#2ecc71' },
     crimson: { primary: '#e74c3c', bg: '#2b1111', text: '#ffffff', arrow: '#e74c3c' },
     cyberpunk: { primary: '#00e5ff', bg: '#0a0a0a', text: '#ffffff', arrow: '#00e5ff' },
+    aurora: { primary: '#2dd4bf', bg: '#0b1f1c', text: '#ffffff', arrow: '#2dd4bf' },
+    sunset: { primary: '#ff7a59', bg: '#2b1210', text: '#ffffff', arrow: '#ff7a59' },
     light: { primary: '#3498db', bg: '#f5f6fa', text: '#000000', arrow: '#3498db' }
 };
-let theme = JSON.parse(GM_getValue('orsted_theme', 'null')) || THEMES.emerald;
+let theme = JSON.parse(GM_getValue('orsted_theme', 'null')) || THEMES.midnight;
 const OPENING_BOOK = {
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1": { move: "e2e4", eval: 0.3, text: "e4" },
     "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1": { move: "e7e5", eval: 0.3, text: "e5" },
@@ -508,6 +630,7 @@ async function initLocalEngine() {
     }
 }
 const UCI_INFO_RE = / multipv (\d+).* score (cp|mate) (-?\d+).* pv ([a-h][1-8][a-h][1-8][qrbn]?)/;
+const UCI_INFO_PV1_RE = / score (cp|mate) (-?\d+).* pv ([a-h][1-8][a-h][1-8][qrbn]?)/;
 function handleArrowMessage(e) {
     const line = e.data;
     if (typeof line !== 'string') return;
@@ -515,7 +638,7 @@ function handleArrowMessage(e) {
     if (line === 'uciok') {
         if (!sfWorker) return;
         sfMultiPV = desiredMultiPV();
-        sfWorker.postMessage('setoption name Hash value 2');
+        sfWorker.postMessage('setoption name Hash value ' + ENGINE_HASH_MB);
         sfWorker.postMessage('setoption name MultiPV value ' + sfMultiPV);
         sfWorker.postMessage('isready');
     }
@@ -525,7 +648,7 @@ function handleArrowMessage(e) {
         showEngineRetry(false);
         return;
     }
-    if (line.indexOf(' multipv ') !== -1 && line.indexOf(' pv ') !== -1) {
+    if (line.indexOf(' pv ') !== -1 && line.indexOf(' score ') !== -1) {
         const m = UCI_INFO_RE.exec(line);
         if (m) {
             const idx = parseInt(m[1], 10);
@@ -534,6 +657,14 @@ function handleArrowMessage(e) {
             if (moveStr && !isNaN(idx)) {
                 sfVariants[idx] = { move: moveStr, eval: evalScore };
             }
+        } else {
+            // MultiPV=1 info lines carry no "multipv" token — treat as PV1
+            // so a reset MultiPV never yields an empty result.
+            const m1 = UCI_INFO_PV1_RE.exec(line);
+            if (m1) {
+                const evalScore = m1[1] === 'mate' ? (parseInt(m1[2], 10) > 0 ? 100 : -100) : parseInt(m1[2], 10) / 100;
+                if (m1[3]) sfVariants[1] = { move: m1[3], eval: evalScore };
+            }
         }
     }
     if (line.startsWith('bestmove')) {
@@ -541,7 +672,11 @@ function handleArrowMessage(e) {
         if (sfResolve && lastBestmoveSeq === sfResolveSeq) {
             const f = sfResolve;
             sfResolve = null;
-            const result = Object.values(sfVariants).filter(v => v);
+            const result = Object.keys(sfVariants)
+                .map(Number)
+                .sort((a, b) => a - b)
+                .map(k => sfVariants[k])
+                .filter(v => v);
             for (const k in sfVariants) delete sfVariants[k];
             f(result);
         } else {
@@ -549,8 +684,16 @@ function handleArrowMessage(e) {
         }
     }
 }
+// UCI has no request IDs: serialize searches so every bestmove belongs to
+// exactly one go command. A stopped search must drain before another starts.
+let engineSearchTail = Promise.resolve();
 function askArrowEngine(fen, movetimeMs) {
-    const curMovetime = useBulletMode ? 150 : 250;
+    const result = engineSearchTail.then(() => runArrowSearch(fen, movetimeMs));
+    engineSearchTail = result.catch(() => null);
+    return result;
+}
+function runArrowSearch(fen, movetimeMs) {
+    const curMovetime = useBulletMode ? BULLET_MOVETIME_MS : ARROW_MOVETIME_MS;
     const mt = movetimeMs || curMovetime;
     if (sfResolve && sfCurrentFen === fen) {
         return new Promise((resolve) => {
@@ -593,15 +736,14 @@ function askArrowEngine(fen, movetimeMs) {
                 const toCall = sfResolve || finish;
                 sfResolve = null;
                 toCall(null);
-            }, 10000);
-        }, 5000);
+            }, useBulletMode ? 4000 : 6000);
+        }, useBulletMode ? 1500 : 3000);
         for (const k in sfVariants) delete sfVariants[k];
         if (sfResolve) {
             try { sfResolve(null); } catch (e) {}
         }
         sfResolve = finish;
         try {
-            sfWorker.postMessage('stop');
             sfWorker.postMessage('position fen ' + fen);
             sfWorker.postMessage('go movetime ' + mt);
             sfCurrentFen = fen;
@@ -621,139 +763,335 @@ function getContrastYIQ(hexcolor) {
     const yiq = ((r * 299) + (g * 587) + (b * 114)) / 1000;
     return (yiq >= 128) ? '#000000' : '#ffffff';
 }
-function applyTheme() {
+function shadeHex(hex, amt) {
+    hex = String(hex || '#000000').replace('#', '');
+    if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+    if (hex.length !== 6) return hex;
+    let r = parseInt(hex.substr(0, 2), 16), g = parseInt(hex.substr(2, 2), 16), b = parseInt(hex.substr(4, 2), 16);
+    const t = amt < 0 ? 0 : 255, p = Math.abs(amt) / 100;
+    r = Math.round((t - r) * p + r);
+    g = Math.round((t - g) * p + g);
+    b = Math.round((t - b) * p + b);
+    return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+let themeTransitionFrame = 0;
+function parseThemeColor(value) {
+    const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value.trim());
+    if (hex) {
+        let s = hex[1];
+        if (s.length === 3) s = s.split('').map(c => c + c).join('');
+        return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16), 1];
+    }
+    const rgb = /^rgba?\(([^)]+)\)$/.exec(value.trim());
+    if (!rgb) return null;
+    const channels = rgb[1].split(',').map(Number);
+    return channels.length === 3 ? channels.concat(1) : channels;
+}
+function animateThemeColors(root, values, animate) {
+    if (themeTransitionFrame) cancelAnimationFrame(themeTransitionFrame);
+    themeTransitionFrame = 0;
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!animate || reduce || document.hidden) {
+        Object.entries(values).forEach(([key, value]) => root.style.setProperty(key, value));
+        return;
+    }
+    const computed = getComputedStyle(root);
+    const colors = Object.entries(values).map(([key, value]) => ({
+        key, value, from: parseThemeColor(computed.getPropertyValue(key)), to: parseThemeColor(value)
+    }));
+    const started = performance.now();
+    function frame(time) {
+        const t = Math.min(1, Math.max(0, (time - started) / 520));
+        const progress = t * t * (3 - 2 * t);
+        colors.forEach(({ key, value, from, to }) => {
+            if (t === 1 || !from || !to) { root.style.setProperty(key, value); return; }
+            const c = from.map((n, i) => n + (to[i] - n) * progress);
+            root.style.setProperty(key, 'rgba(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',' + c[3].toFixed(4) + ')');
+        });
+        themeTransitionFrame = t < 1 ? requestAnimationFrame(frame) : 0;
+    }
+    themeTransitionFrame = requestAnimationFrame(frame);
+}
+function playUiSound(kind) {
+    if (useLiteMode || useSmoothMode) return;
+    try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        const t = audioCtx.currentTime;
+        const duration = kind === 'theme' ? .13 : .055;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(kind === 'theme' ? 660 : 740, t);
+        if (kind === 'theme') osc.frequency.exponentialRampToValueAtTime(990, t + .09);
+        gain.gain.setValueAtTime(.0001, t);
+        gain.gain.exponentialRampToValueAtTime(.045, t + .004);
+        gain.gain.exponentialRampToValueAtTime(.0001, t + duration);
+        wireCleanup(osc, gain);
+        osc.start(t); osc.stop(t + duration + .01);
+    } catch (e) { /* Sound feedback must never block an interaction. */ }
+}
+function applyTheme(animate = false) {
     const root = document.documentElement;
-    root.style.setProperty('--kc-primary', theme.primary);
-    root.style.setProperty('--kc-bg', theme.bg);
-    root.style.setProperty('--kc-text', theme.text);
-    root.style.setProperty('--kc-arrow', theme.arrow);
-    root.style.setProperty('--kc-btn-text', getContrastYIQ(theme.primary));
+    const light = getContrastYIQ(theme.bg) === '#000000';
+    animateThemeColors(root, {
+        '--kc-primary': theme.primary,
+        '--kc-bg': theme.bg,
+        '--kc-bg-2': shadeHex(theme.bg, 12),
+        '--kc-glass': light ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.06)',
+        '--kc-border': light ? 'rgba(0,0,0,0.14)' : 'rgba(255,255,255,0.10)',
+        '--kc-text': theme.text,
+        '--kc-arrow': theme.arrow,
+        '--kc-btn-text': getContrastYIQ(theme.primary),
+        '--kc-grad-1': shadeHex(theme.primary, 38),
+        '--kc-grad-2': shadeHex(theme.primary, -22)
+    }, animate);
     const p = document.getElementById(PANEL_ID);
-    if (p) { p.style.background = theme.bg; p.style.color = theme.text; }
+    if (p) p.style.color = 'var(--kc-text)';
     GM_setValue('orsted_theme', JSON.stringify(theme));
 }
+
 function injectStyles() {
     if (document.getElementById('orsted-styles')) return;
     const style = document.createElement('style');
     style.id = 'orsted-styles';
     style.textContent = `
-:root { --kc-primary: #2ecc71; --kc-bg: #112b1d; --kc-text: #ffffff; --kc-arrow: #2ecc71; --kc-btn-text: #ffffff; }
+:root { --kc-primary: #81b64c; --kc-bg: #1c1c1e; --kc-bg-2: #303032; --kc-text: #ffffff; --kc-arrow: #81b64c; --kc-btn-text: #ffffff; --kc-grad-1: #5be58f; --kc-grad-2: #1ea85a; --kc-glass: rgba(255,255,255,0.06); --kc-border: rgba(255,255,255,0.10); }
     #orsted-chess-panel {
         position: fixed; top: 20px; right: 20px; width: auto;
-        background: var(--kc-bg); color: var(--kc-text);
-        border: 1px solid rgba(255,255,255,0.08); border-radius: 14px;
+        background: linear-gradient(155deg, var(--kc-bg-2) 0%, var(--kc-bg) 55%, var(--kc-bg) 100%);
+        color: var(--kc-text);
+        border: 1px solid var(--kc-border); border-radius: 18px;
         padding: 10px 14px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
         font-size: 13px; z-index: 999999;
-        box-shadow: 0 8px 24px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.08), inset 0 -1px 0 rgba(0,0,0,0.25);
+        box-shadow: 0 20px 50px rgba(0,0,0,0.50), 0 4px 14px rgba(0,0,0,0.35), 0 0 28px -8px var(--kc-primary), inset 0 1px 0 rgba(255,255,255,0.10);
+        backdrop-filter: blur(18px) saturate(160%);
+        -webkit-backdrop-filter: blur(18px) saturate(160%);
         user-select: none; touch-action: none;
         overflow: hidden;
+        animation: kc-panel-in 0.45s cubic-bezier(0.22, 1.4, 0.36, 1) both;
     }
     #orsted-chess-panel::before {
         content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 0;
-        background: linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.02) 20%, rgba(255,255,255,0) 40%);
+        background: linear-gradient(180deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.02) 22%, rgba(255,255,255,0) 45%);
+    }
+    #orsted-chess-panel::after {
+        content: ''; position: absolute; top: 0; left: 12%; right: 12%; height: 1px; pointer-events: none; z-index: 0;
+        background: linear-gradient(90deg, transparent, var(--kc-primary), transparent);
+        opacity: 0.55;
     }
     .kc-header, .kc-content { position: relative; z-index: 1; }
-    .kc-header { display: flex; justify-content: space-between; align-items: center; cursor: grab; touch-action: none; }
-    .kc-title { color: var(--kc-primary); pointer-events: none; font-weight: 700; letter-spacing: 0.06em; font-size: 13px; display: flex; align-items: center; text-shadow: 0 0 6px rgba(46,204,113,0.15); }
-    .kc-status-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #777; margin-left: 7px; flex-shrink: 0; }
+    .kc-header { display: flex; justify-content: space-between; align-items: center; cursor: grab; touch-action: none; padding-bottom: 2px; }
+    .kc-header:active { cursor: grabbing; }
+    .kc-title-wrap { display: flex; align-items: center; gap: 7px; pointer-events: none; }
+    .kc-logo { font-size: 17px; line-height: 1; background: linear-gradient(135deg, var(--kc-grad-1), var(--kc-grad-2)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 5px rgba(255,255,255,0.15)); }
+    .kc-title { background: linear-gradient(90deg, var(--kc-grad-1), var(--kc-primary), var(--kc-grad-2), var(--kc-grad-1)); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 800; letter-spacing: 0.08em; font-size: 13px; animation: kc-shimmer 4.5s linear 2; }
+    .kc-status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #777; margin-left: 7px; flex-shrink: 0; position: relative; }
+    .kc-status-dot::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.35); animation: kc-ring-pulse 2.4s ease-out 2; }
     .kc-check-pop { display: inline-block; color: var(--kc-primary); font-size: 10px; font-weight: 700; margin-left: 4px; opacity: 0; transform: scale(0.5); }
     .kc-check-pop.kc-check-show { animation: kc-check-in 0.3s ease forwards, kc-check-out 0.2s ease 0.6s forwards; }
-    .kc-toggle-btn { cursor: pointer; color: var(--kc-text); opacity: 0.7; padding: 0 5px; font-size: 16px; font-weight: bold; min-width: 32px; min-height: 32px; display: flex; align-items: center; justify-content: center; }
-    .kc-content { display: none; width: 275px; box-sizing: border-box; margin-top: 10px; }
-    .kc-tabs { display: none; gap: 4px; margin-bottom: 12px; background: rgba(128,128,128,0.1); padding: 4px; border-radius: 8px; }
-    .kc-tab { flex: 1; text-align: center; padding: 6px; font-size: 12px; font-weight: bold; color: var(--kc-text); opacity: 0.5; cursor: pointer; border-radius: 6px; transition: background 0.2s ease, opacity 0.2s ease, color 0.2s ease; }
-    .kc-tab.active { background: rgba(128,128,128,0.2); opacity: 1; box-shadow: inset 0 1px 0 rgba(255,255,255,0.08); }
+    .kc-toggle-btn { cursor: pointer; color: var(--kc-text); width: 30px; height: 30px; border-radius: 50%; background: var(--kc-glass); border: 1px solid var(--kc-border); font-size: 17px; font-weight: 600; display: flex; align-items: center; justify-content: center; transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.25s ease, box-shadow 0.25s ease; line-height: 1; }
+    .kc-toggle-btn:hover { background: rgba(255,255,255,0.12); }
+    .kc-toggle-btn:active { transform: scale(0.92); }
+    .kc-toggle-btn.kc-open { transform: rotate(45deg); background: linear-gradient(135deg, var(--kc-grad-1), var(--kc-grad-2)); color: var(--kc-btn-text); border-color: transparent; box-shadow: 0 4px 14px -4px var(--kc-primary); }
+    .kc-content { display: none; max-height: 70vh; overflow-y: auto; touch-action: pan-y; width: 275px; box-sizing: border-box; margin-top: 10px; }
+    .kc-tabs { display: none; gap: 4px; margin-bottom: 12px; background: rgba(0,0,0,0.28); border: 1px solid var(--kc-border); padding: 4px; border-radius: 13px; }
+    .kc-tab { flex: 1; text-align: center; padding: 7px 4px; font-size: 12px; font-weight: 700; color: var(--kc-text); opacity: 0.55; cursor: pointer; border-radius: 9px; transition: background 0.25s ease, opacity 0.25s ease, color 0.25s ease, box-shadow 0.25s ease, transform 0.15s ease; letter-spacing: 0.02em; }
+    .kc-tab:hover { opacity: 0.85; }
+    .kc-tab:active { transform: scale(0.97); }
+    .kc-tab.active { background: linear-gradient(135deg, var(--kc-grad-1), var(--kc-primary) 50%, var(--kc-grad-2)); color: var(--kc-btn-text); opacity: 1; box-shadow: 0 5px 16px -5px var(--kc-primary), inset 0 1px 0 rgba(255,255,255,0.35); }
     .kc-pane { display: none; flex-direction: column; gap: 12px; }
-    .kc-section-label { font-size: 9px; text-transform: uppercase; letter-spacing: 0.10em; opacity: 0.5; font-weight: 600; margin: 2px 0 2px 4px; }
+    .kc-section-label { font-size: 9px; text-transform: uppercase; letter-spacing: 0.14em; opacity: 0.55; font-weight: 700; margin: 2px 0 2px 4px; display: flex; align-items: center; gap: 8px; }
+    .kc-section-label::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, var(--kc-border), transparent); }
     .kc-input-group { display: flex; gap: 6px; margin-top: 4px; }
-    .kc-input { flex: 1; width: 0; background: rgba(128,128,128,0.1); border: 1px solid rgba(255,255,255,0.1); color: var(--kc-text); border-radius: 6px; padding: 10px 8px; font-size: 12px; outline: none; transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease; min-height: 20px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.04); }
-    .kc-input:focus { border-color: var(--kc-primary); background: rgba(255,255,255,0.03); box-shadow: inset 0 1px 0 rgba(255,255,255,0.04), 0 0 0 3px rgba(46,204,113,0.15); }
+    .kc-input { flex: 1; width: 0; background: rgba(0,0,0,0.28); border: 1px solid var(--kc-border); color: var(--kc-text); border-radius: 10px; padding: 11px 10px; font-size: 12px; outline: none; transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease; min-height: 20px; box-shadow: inset 0 2px 6px rgba(0,0,0,0.25); }
+    .kc-input:focus { border-color: var(--kc-primary); background: rgba(0,0,0,0.35); box-shadow: inset 0 2px 6px rgba(0,0,0,0.25), 0 0 0 3px rgba(255,255,255,0.07), 0 0 18px -4px var(--kc-primary); }
     .kc-input::placeholder { color: rgba(255,255,255,0.35); opacity: 1; transition: opacity 0.2s ease; }
     .kc-input:focus::placeholder { opacity: 0.5; }
-    .kc-btn { border-radius: 6px; padding: 10px 12px; font-weight: 600; font-size: 12px; cursor: pointer; transition: transform 0.1s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease; border: none; min-height: 20px; }
-    .kc-btn:active { transform: scale(0.97); }
+    .kc-btn { border-radius: 10px; padding: 11px 12px; font-weight: 700; font-size: 12px; cursor: pointer; transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, background 0.2s ease; border: none; min-height: 20px; letter-spacing: 0.02em; }
+    .kc-btn:hover { transform: translateY(-1px); }
+    .kc-btn:active { transform: scale(0.96); }
     .kc-btn:focus-visible { outline: 2px solid var(--kc-primary); outline-offset: 2px; }
-    .kc-btn-primary { background: linear-gradient(135deg, var(--kc-primary), #1ea85a); color: var(--kc-btn-text); box-shadow: inset 0 1px 0 rgba(255,255,255,0.20), inset 0 -1px 0 rgba(0,0,0,0.15); }
-    .kc-btn-secondary { background: rgba(128,128,128,0.15); color: var(--kc-text); border: 1px solid rgba(255,255,255,0.12); box-shadow: inset 0 1px 0 rgba(255,255,255,0.20), inset 0 -1px 0 rgba(0,0,0,0.15); }
-    .kc-btn-danger { background: transparent; border: 1px solid #e74c3c; color: #ff6b5b; margin-top: 6px; width: 100%; padding: 8px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.20), inset 0 -1px 0 rgba(0,0,0,0.15); }
+    .kc-btn-primary { background: linear-gradient(135deg, var(--kc-grad-1), var(--kc-primary) 45%, var(--kc-grad-2)); color: var(--kc-btn-text); box-shadow: 0 6px 18px -6px var(--kc-primary), inset 0 1px 0 rgba(255,255,255,0.35), inset 0 -1px 0 rgba(0,0,0,0.18); position: relative; overflow: hidden; }
+    .kc-btn-primary::after { content: ''; position: absolute; top: 0; left: -90%; width: 55%; height: 100%; background: linear-gradient(100deg, transparent, rgba(255,255,255,0.45), transparent); transform: skewX(-20deg); transition: left 0.55s ease; pointer-events: none; }
+    .kc-btn-primary:hover::after { left: 140%; }
+    .kc-btn-secondary { background: var(--kc-glass); color: var(--kc-text); border: 1px solid var(--kc-border); box-shadow: inset 0 1px 0 rgba(255,255,255,0.10); }
+    .kc-btn-secondary:hover { background: rgba(255,255,255,0.11); }
+    .kc-btn-danger { background: transparent; border: 1px solid #e74c3c; color: #ff6b5b; margin-top: 6px; width: 100%; padding: 9px; transition: background 0.2s ease, transform 0.12s ease; }
+    .kc-btn-danger:hover { background: rgba(231,76,60,0.12); }
     .kc-row { display: flex; justify-content: space-between; align-items: center; }
-    .kc-blunder-warn { color: #e74c3c; opacity: 0.9; font-size: 10px; text-align: center; margin-top: 4px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.05em; }
+    .kc-blunder-warn { color: #ff8a7a; opacity: 0.95; font-size: 10px; text-align: center; margin-top: 4px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
     .kc-slider {
         -webkit-appearance: none !important;
         width: 100% !important;
-        height: 20px !important;
+        height: 28px !important;
         background: transparent !important;
         outline: none !important;
         border: none !important;
         padding: 0 !important;
-        margin: 6px 0 !important;
+        margin: 4px 0 !important;
         box-sizing: border-box !important;
         display: block !important;
     }
     .kc-slider::-webkit-slider-runnable-track {
         width: 100% !important;
-        height: 4px !important;
-        background: linear-gradient(90deg, rgba(255,255,255,0.18), var(--kc-primary)) !important;
-        border-radius: 4px !important;
+        height: 6px !important;
+        background: linear-gradient(90deg, rgba(255,255,255,0.14), var(--kc-primary)) !important;
+        border-radius: 3px !important;
         border: none !important;
-        box-shadow: inset 0 1px 0 rgba(0,0,0,0.3) !important;
+        box-shadow: inset 0 1px 3px rgba(0,0,0,0.4) !important;
     }
     .kc-slider::-webkit-slider-thumb {
         -webkit-appearance: none !important;
-        width: 22px !important;
-        height: 22px !important;
+        width: 24px !important;
+        height: 24px !important;
         border-radius: 50% !important;
-        background: var(--kc-primary) !important;
+        background: radial-gradient(circle at 35% 30%, var(--kc-grad-1), var(--kc-primary) 60%, var(--kc-grad-2)) !important;
         cursor: pointer !important;
         margin-top: -9px !important;
-        box-shadow: 0 0 0 1px rgba(255,255,255,0.85) inset, 0 2px 6px rgba(0,0,0,0.45), 0 0 0 4px rgba(46,204,113,0.12) !important;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.5), 0 0 0 4px rgba(255,255,255,0.08), 0 0 18px -2px var(--kc-primary) !important;
         border: none !important;
+        transition: transform 0.15s ease !important;
     }
-    #kc-elo-display { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; transition: color 0.15s ease, transform 0.1s ease; }
-    .kc-elo-tick { color: #5be58f !important; transform: scale(1.08); }
-    .kc-switch { position: relative; display: flex; align-items: center; gap: 7px; cursor: pointer; font-size: 11px; user-select: none; min-height: 44px; }
+    .kc-slider::-webkit-slider-thumb:active { transform: scale(1.15) !important; }
+    #kc-elo-display { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: linear-gradient(135deg, var(--kc-grad-1), var(--kc-primary)); -webkit-background-clip: text; background-clip: text; color: transparent; transition: transform 0.12s ease; }
+    .kc-elo-tick { transform: scale(1.10); }
+    .kc-switch { position: relative; display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 11px; font-weight: 600; user-select: none; min-height: 44px; padding: 2px 4px; border-radius: 10px; transition: background 0.2s ease; }
+    .kc-switch:hover { background: rgba(255,255,255,0.05); }
     .kc-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
-    .kc-switch-track { position: relative; width: 36px; height: 20px; border-radius: 10px; background: rgba(128,128,128,0.3); transition: background 0.15s ease; flex-shrink: 0; box-shadow: inset 0 1px 0 rgba(0,0,0,0.25); }
-    .kc-switch-track::before { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1); box-shadow: 0 1px 3px rgba(0,0,0,0.4), 0 0 0 1px rgba(255,255,255,0.15) inset; }
-    .kc-switch input:checked + .kc-switch-track { background: var(--kc-primary); }
-    .kc-switch input:checked + .kc-switch-track::before { transform: translateX(16px); }
-    .kc-switch-label { opacity: 0.9; transition: color 0.15s ease; }
-    .kc-switch input:checked ~ .kc-switch-label { color: var(--kc-primary); opacity: 0.95; }
+    .kc-switch-track { position: relative; width: 42px; height: 24px; border-radius: 12px; background: rgba(255,255,255,0.13); border: 1px solid var(--kc-border); transition: background 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease; flex-shrink: 0; box-shadow: inset 0 2px 5px rgba(0,0,0,0.3); }
+    .kc-switch-track::before { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(180deg, #ffffff, #d9d9d9); transition: transform 0.28s cubic-bezier(0.34, 1.8, 0.64, 1); box-shadow: 0 2px 6px rgba(0,0,0,0.45); }
+    .kc-switch input:checked + .kc-switch-track { background: linear-gradient(135deg, var(--kc-grad-1), var(--kc-grad-2)); border-color: transparent; box-shadow: 0 0 14px -2px var(--kc-primary), inset 0 1px 0 rgba(255,255,255,0.3); }
+    .kc-switch input:checked + .kc-switch-track::before { transform: translateX(18px); }
+    .kc-switch-label { opacity: 0.85; transition: color 0.2s ease, opacity 0.2s ease; }
+    .kc-switch input:checked ~ .kc-switch-label { color: var(--kc-grad-1); opacity: 1; }
     #kc-warning-modal { display: none; position: absolute; top: -10px; left: -14px; right: -14px; bottom: -10px; background: var(--kc-bg); border-radius: 10px; padding: 20px; flex-direction: column; justify-content: center; align-items: center; text-align: center; z-index: 100; }
-    .kc-divider { height: 1px; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.08), transparent); margin: 12px 0 8px 0; }
-    .kc-info { font-size: 11px; opacity: 0.7; }
+    .kc-divider { height: 1px; background: linear-gradient(90deg, transparent, var(--kc-border), transparent); margin: 12px 0 8px 0; }
+    .kc-info { font-size: 11px; opacity: 0.7; display: flex; align-items: center; gap: 7px; }
+    .kc-info::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--kc-primary); box-shadow: 0 0 8px var(--kc-primary); animation: kc-dot-pulse 2s ease-in-out infinite; flex-shrink: 0; }
+    .kc-info:empty::before { display: none; }
     .kc-body { margin-top: 6px; font-weight: 500; }
+    #kc-status { font-size: 13px; font-weight: 700; letter-spacing: 0.01em; background: linear-gradient(90deg, var(--kc-text) 30%, var(--kc-grad-1) 50%, var(--kc-text) 70%); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: kc-shimmer 3.2s linear infinite; }
+    .kc-move-row { display: none; justify-content: space-between; align-items: center; padding: 10px 12px; margin-bottom: 8px; border-radius: 13px; background: var(--kc-glass); border: 1px solid var(--kc-border); position: relative; animation: kc-row-in 0.38s cubic-bezier(0.22, 1.2, 0.36, 1) both; }
+    .kc-move-row.kc-best { background: linear-gradient(135deg, rgba(255,255,255,0.11), rgba(255,255,255,0.04)); box-shadow: 0 0 20px -6px var(--kc-primary), inset 0 1px 0 rgba(255,255,255,0.10); }
+    .kc-move-row.kc-best::before { content: ''; position: absolute; left: 0; top: 20%; bottom: 20%; width: 3px; border-radius: 3px; background: linear-gradient(180deg, var(--kc-grad-1), var(--kc-grad-2)); box-shadow: 0 0 10px var(--kc-primary); }
+    .kc-san { font-size: 15px; font-weight: 700; letter-spacing: 0.01em; }
+    .kc-eval-badge { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: rgba(0,0,0,0.32); border: 1px solid var(--kc-border); font-variant-numeric: tabular-nums; }
     #kc-engine-retry-row { display: none; margin-top: 4px; }
-    #kc-engine-retry { color: var(--kc-primary); cursor: pointer; text-decoration: underline; font-size: 11px; }
-    #kc-theme-modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 2147483000; background: rgba(0,0,0,0.65); }
+    #kc-engine-retry { color: var(--kc-primary); cursor: pointer; text-decoration: underline; font-size: 11px; font-weight: 600; }
+    #kc-theme-modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 2147483000; background: rgba(0,0,0,0.62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
     #kc-theme-modal.kc-modal-open { display: flex; align-items: center; justify-content: center; }
-    .kc-modal-box { background: var(--kc-bg); border: 1px solid rgba(255,255,255,0.15); border-radius: 12px; padding: 14px; width: 260px; max-width: 86vw; box-shadow: 0 12px 40px rgba(0,0,0,0.6); }
-    .kc-modal-title { font-size: 13px; font-weight: 700; margin-bottom: 10px; color: var(--kc-text); text-align: center; }
-    .kc-theme-opt { display: block; width: 100%; border: none; border-radius: 8px; padding: 12px; margin-bottom: 8px; font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit; outline: none; }
-    .kc-modal-close { display: block; width: 100%; border: 1px solid rgba(128,128,128,0.3); border-radius: 8px; padding: 10px; font-size: 13px; background: rgba(128,128,128,0.1); color: var(--kc-text); cursor: pointer; font-family: inherit; }
-    @keyframes kc-open { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
-    .kc-opening { animation: kc-open 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-    .kc-tab-pane-opening { animation: kc-open 0.15s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    .kc-modal-box { background: linear-gradient(160deg, var(--kc-bg-2), var(--kc-bg)); border: 1px solid var(--kc-border); border-radius: 20px; padding: 16px; width: 260px; max-width: 86vw; box-shadow: 0 24px 60px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.10); animation: kc-pop 0.32s cubic-bezier(0.22, 1.4, 0.36, 1) both; }
+    .kc-modal-title { font-size: 14px; font-weight: 800; margin-bottom: 12px; color: var(--kc-text); text-align: center; letter-spacing: 0.04em; }
+    .kc-theme-opt { display: block; width: 100%; border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; padding: 13px; margin-bottom: 8px; font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit; outline: none; transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease; }
+    .kc-theme-opt:hover { transform: translateY(-1px) scale(1.02); box-shadow: 0 10px 24px rgba(0,0,0,0.45); }
+    .kc-theme-opt:active { transform: scale(0.97); }
+    .kc-modal-close { display: block; width: 100%; border: 1px solid var(--kc-border); border-radius: 12px; padding: 11px; font-size: 13px; font-weight: 600; background: var(--kc-glass); color: var(--kc-text); cursor: pointer; font-family: inherit; transition: background 0.2s ease, transform 0.12s ease; }
+    .kc-modal-close:hover { background: rgba(255,255,255,0.11); }
+    .kc-modal-close:active { transform: scale(0.97); }
+    @keyframes kc-panel-in { from { opacity: 0; transform: translateY(-10px) scale(0.94); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes kc-shimmer { from { background-position: 200% 0; } to { background-position: -20% 0; } }
+    @keyframes kc-row-in { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: translateX(0); } }
+    @keyframes kc-pop { from { opacity: 0; transform: scale(0.9) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    @keyframes kc-ring-pulse { 0% { transform: scale(0.7); opacity: 0.8; } 70% { transform: scale(1.5); opacity: 0; } 100% { transform: scale(1.5); opacity: 0; } }
+    @keyframes kc-dot-pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+    @keyframes kc-open { from { opacity: 0; transform: translateY(-6px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    .kc-opening { animation: kc-open 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    .kc-tab-pane-opening { animation: kc-open 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
     @keyframes kc-check-in { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: scale(1); } }
     @keyframes kc-check-out { from { opacity: 1; } to { opacity: 0; } }
-    @keyframes kc-success-border { 0% { border-color: rgba(255,255,255,0.08); } 30% { border-color: rgba(46,204,113,0.5); } 100% { border-color: rgba(255,255,255,0.08); } }
+    @keyframes kc-success-border { 0% { border-color: rgba(255,255,255,0.10); } 30% { border-color: var(--kc-primary); box-shadow: 0 0 24px -4px var(--kc-primary); } 100% { border-color: rgba(255,255,255,0.10); } }
     .kc-success-flash { animation: kc-success-border 0.6s ease; }
     @keyframes kc-dot-pop { 0% { transform: scale(1); } 50% { transform: scale(1.6); } 100% { transform: scale(1); } }
     .kc-dot-pop { animation: kc-dot-pop 0.4s ease; }
-    @keyframes kc-error-border { 0% { border-color: rgba(255,255,255,0.08); } 30% { border-color: rgba(231,76,60,0.6); } 100% { border-color: rgba(255,255,255,0.08); } }
+    @keyframes kc-error-border { 0% { border-color: rgba(255,255,255,0.10); } 30% { border-color: rgba(231,76,60,0.7); } 100% { border-color: rgba(255,255,255,0.10); } }
     @keyframes kc-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-3px); } 40% { transform: translateX(3px); } 60% { transform: translateX(-2px); } 80% { transform: translateX(2px); } }
     .kc-error-flash { animation: kc-error-border 0.4s ease, kc-shake 0.4s ease; }
     @keyframes kc-dot-error { 0%, 100% { transform: scale(1); background: #777; } 50% { transform: scale(1.5); background: #e74c3c; } }
     .kc-dot-error-anim { animation: kc-dot-error 0.4s ease; }
+    #orsted-chess-panel .kc-switch input:focus-visible + .kc-switch-track { outline: 2px solid var(--kc-primary); outline-offset: 3px; }
+    /* Atelier: precision-cut surfaces and editorial typography. */
+    #orsted-chess-panel { border-radius: 23px; border-color: var(--kc-border); max-width: calc(100vw - 24px); box-sizing: border-box;
+        background: radial-gradient(ellipse at 10% 0%, var(--kc-bg-2), transparent 65%), linear-gradient(145deg, var(--kc-bg-2), var(--kc-bg) 70%);
+        box-shadow: 0 28px 70px -18px rgba(0,0,0,.8), 0 8px 24px -8px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.16); }
+    #orsted-chess-panel::before { background: repeating-linear-gradient(135deg, transparent 0 24px, rgba(128,128,128,.025) 24px 25px); }
+    #orsted-chess-panel::after { left: 8%; right: 8%; opacity: .8; }
+    #orsted-chess-panel .kc-header { gap: 8px; min-height: 38px; }
+    #orsted-chess-panel .kc-logo { display: grid; place-items: center; width: 32px; height: 32px; font-size: 27px; animation: kc-sculpture 7s ease-in-out infinite; }
+    #orsted-chess-panel .kc-title { font-size: 11px; text-transform: uppercase; letter-spacing: .24em; animation: kc-shimmer 8s linear infinite; }
+    #orsted-chess-panel .kc-title-wrap { margin-right: auto; }
+    #orsted-chess-panel .kc-toggle-btn { flex-shrink: 0; width: 34px; height: 34px; }
+    #orsted-chess-panel .kc-content { width: 100%; scrollbar-width: thin; scrollbar-color: var(--kc-primary) transparent; padding: 0 2px 2px; }
+    #orsted-chess-panel .kc-content::-webkit-scrollbar { width: 3px; }
+    #orsted-chess-panel .kc-content::-webkit-scrollbar-thumb { border-radius: 4px; background: var(--kc-primary); }
+    #orsted-chess-panel .kc-atelier { position: relative; padding: 19px 14px 18px; margin: 2px 0 16px; border: 1px solid var(--kc-border); border-radius: 17px; overflow: hidden;
+        background: linear-gradient(120deg, var(--kc-glass), transparent); }
+    #orsted-chess-panel .kc-atelier::after { content: '♞'; position: absolute; font: 95px Georgia, serif; right: 2px; top: -10px; color: var(--kc-primary); opacity: .13; transform: rotate(-13deg); pointer-events: none; }
+    #orsted-chess-panel .kc-atelier-kicker { font-size: 8px; font-weight: 700; letter-spacing: .23em; opacity: .65; margin-bottom: 9px; }
+    #orsted-chess-panel .kc-atelier-title { font: 800 23px/1.15 system-ui, sans-serif; letter-spacing: -.045em; }
+    #orsted-chess-panel .kc-atelier-caption { margin-top: 8px; font-size: 9px; letter-spacing: .1em; opacity: .6; }
+    #orsted-chess-panel .kc-tabs { border-radius: 15px; padding: 5px; background: var(--kc-glass); gap: 4px; }
+    #orsted-chess-panel .kc-tab { min-height: 22px; display: grid; place-items: center; font-size: 10px; letter-spacing: .05em; border-radius: 10px; }
+    #orsted-chess-panel .kc-pane { padding: 3px 2px; gap: 14px; }
+    #orsted-chess-panel .kc-section-label { font-size: 8px; letter-spacing: .2em; margin-top: 5px; }
+    #orsted-chess-panel #kc-elo-display { font-size: 30px; letter-spacing: -.06em; }
+    #orsted-chess-panel .kc-switch { flex-basis: 44%; box-sizing: border-box; padding: 5px 3px; }
+    #orsted-chess-panel .kc-switch-label { font-size: 10px; letter-spacing: .025em; }
+    #orsted-chess-panel .kc-divider { margin-top: 18px; }
+    #orsted-chess-panel .kc-info { padding: 6px 2px; font-size: 10px; letter-spacing: .02em; }
+    #orsted-chess-panel .kc-body { padding: 4px 0; }
+    #orsted-chess-panel .kc-move-row { padding: 14px; border-radius: 16px; background: linear-gradient(120deg, var(--kc-glass), transparent); }
+    #orsted-chess-panel .kc-san { font-variant-numeric: tabular-nums; }
+    #orsted-chess-panel .kc-eval-badge { padding: 6px 10px; background: var(--kc-glass); letter-spacing: .04em; }
+    #orsted-chess-panel a { padding: 10px; border-radius: 12px; background: var(--kc-glass); border: 1px solid var(--kc-border); }
+    #kc-theme-modal .kc-modal-box { width: 310px; padding: 22px; border-radius: 26px; max-height: 82vh; overflow-y: auto; color: var(--kc-text); }
+    #kc-theme-modal .kc-modal-title { font: 800 23px system-ui, sans-serif; letter-spacing: -.04em; text-align: left; margin-bottom: 20px; }
+    #kc-theme-modal .kc-theme-opt { text-align: left; padding: 15px 18px; letter-spacing: .04em; position: relative; }
+    #kc-theme-modal .kc-theme-opt::after { content: '↗'; float: right; opacity: .65; }
+    #kc-theme-modal .kc-theme-opt:focus-visible { outline: 2px solid var(--kc-primary); outline-offset: 2px; }
+    @keyframes kc-sculpture { 0%,100% { transform: rotate(-8deg) translateY(0); } 50% { transform: rotate(8deg) translateY(-2px); } }
+    @media (max-width: 360px) { #orsted-chess-panel .kc-atelier-title { font-size: 22px; } }
+    /* Spatial / 01: projected grid, suspended figure and expressive line reveals. */
+    #orsted-chess-panel .kc-atelier { isolation: isolate; perspective: 700px; padding: 22px 14px;
+        background: radial-gradient(ellipse at 100% 0%, var(--kc-bg-2), transparent 75%), linear-gradient(145deg, var(--kc-glass), transparent); }
+    #orsted-chess-panel .kc-atelier::before { content: ''; position: absolute; left: -10%; right: -10%; bottom: -35px; height: 100px;
+        background: repeating-linear-gradient(90deg, var(--kc-border) 0 1px, transparent 1px 24px), repeating-linear-gradient(0deg, var(--kc-border) 0 1px, transparent 1px 24px);
+        transform: rotateX(58deg) rotateZ(-12deg); opacity: .4; z-index: -1; pointer-events: none; }
+    #orsted-chess-panel .kc-atelier::after { top: -2px; right: 2px; opacity: .18; font-size: 110px;
+        text-shadow: 1px 1px var(--kc-bg-2), 2px 2px var(--kc-bg-2), 3px 3px var(--kc-primary), 6px 8px 10px rgba(0,0,0,.3);
+        animation: kc-spatial-hover 7s ease-in-out infinite; }
+    #orsted-chess-panel .kc-type-line { display: block; transform-origin: left bottom; }
+    #orsted-chess-panel .kc-opening .kc-type-line { animation: kc-type-reveal 1.7s cubic-bezier(.4,0,.2,1) both; }
+    #orsted-chess-panel .kc-opening .kc-type-line:nth-child(2) { animation-delay: .25s; }
+    #orsted-chess-panel .kc-atelier-kicker { letter-spacing: .18em; }
+    #orsted-chess-panel .kc-move-row { border-top-color: rgba(255,255,255,.2); box-shadow: 0 12px 20px -16px rgba(0,0,0,.7), inset 0 1px 0 var(--kc-glass); }
+    #orsted-chess-panel .kc-btn, #orsted-chess-panel .kc-tab { transition: transform .22s cubic-bezier(.16,1,.3,1), box-shadow .22s ease, background .22s ease; }
+    #orsted-chess-panel .kc-btn:hover { transform: perspective(400px) translateY(-2px) rotateX(4deg); }
+    #orsted-chess-panel .kc-btn:active { transform: scale(.97); }
+    @keyframes kc-type-reveal {
+        0% { clip-path: inset(0 0 100% 0); transform: translateY(20px) skewY(5deg) scaleX(1.08); opacity: 0; }
+        35% { opacity: 1; -webkit-text-stroke: .5px var(--kc-primary); }
+        100% { clip-path: inset(0); transform: none; opacity: 1; -webkit-text-stroke: 0 transparent; }
+    }
+    @keyframes kc-spatial-hover { 0%,100% { transform: rotateY(-18deg) rotateZ(-10deg) translateY(0); } 50% { transform: rotateY(15deg) rotateZ(-6deg) translateY(-6px); } }
+    @media (prefers-reduced-motion: reduce) {
+        #orsted-chess-panel *, #orsted-chess-panel *::after, #kc-theme-modal *, #orsted-layer * { animation: none !important; transition: none !important; }
+        #orsted-chess-panel, .kc-title, #kc-status, .kc-move-row, .kc-modal-box, .kc-status-dot::after, .kc-info::before { animation: none !important; }
+    }
 `;
     document.head.appendChild(style);
     const styleAnim = document.createElement('style');
     styleAnim.id = 'orsted-styles-anim';
     styleAnim.textContent = `
     @keyframes orsted-pulse {
-      0% { opacity: 0.4; }
-      50% { opacity: 0.8; }
-      100% { opacity: 0.4; }
+      0% { opacity: 0.25; }
+      50% { opacity: 0.55; }
+      100% { opacity: 0.25; }
+    }
+    @keyframes orsted-ring {
+      0% { opacity: 0.9; stroke-width: 0.06; }
+      100% { opacity: 0.15; stroke-width: 0.22; }
     }
 `;
     document.head.appendChild(styleAnim);
@@ -764,8 +1102,8 @@ function buildPanel() {
     panel = document.createElement('div');
     panel.id = PANEL_ID;
     let html = '';
-    html += '<div id="kc-header" class="kc-header"><strong class="kc-title" id="kc-title-text">orsted</strong><span id="kc-title-lock" style="display:none; font-size:9px; color:#f1c40f; font-weight:normal; margin-left:4px;">key</span><span id="kc-status-dot" class="kc-status-dot"></span><span id="kc-check-pop" class="kc-check-pop">ok</span><span id="kc-toggle" class="kc-toggle-btn">+</span></div>';
-    html += '<div id="kc-content" class="kc-content">';
+    html += '<div id="kc-header" class="kc-header"><span class="kc-title-wrap"><span class="kc-logo">&#9822;</span><strong class="kc-title" id="kc-title-text">orsted</strong></span><span id="kc-title-lock" style="display:none; font-size:9px; color:#f1c40f; font-weight:normal; margin-left:4px;">key</span><span id="kc-status-dot" class="kc-status-dot"></span><span id="kc-check-pop" class="kc-check-pop">ok</span><span id="kc-toggle" class="kc-toggle-btn">+</span></div>';
+    html += '<div id="kc-content" class="kc-content"><div class="kc-atelier"><div class="kc-atelier-kicker">ORSTED / CHESS COMMAND</div><div class="kc-atelier-title"><span class="kc-type-line">READ THE BOARD.</span><span class="kc-type-line">TAKE COMMAND.</span></div><div class="kc-atelier-caption">MOVE ANALYSIS / EVALUATION</div></div>';
     html += '<div id="kc-tabs-container" class="kc-tabs" style="display:none;"><div id="kc-tab-feat" class="kc-tab active">Features</div><div id="kc-tab-theme" class="kc-tab">Theme</div><div id="kc-tab-acc" class="kc-tab">Account</div></div>';
     html += '<div id="kc-pane-feat" class="kc-pane">';
     html += '<div class="kc-section-label">Engine Strength</div>';
@@ -783,9 +1121,15 @@ function buildPanel() {
     html += '<a href="' + SUPPORT_URL + '" target="_blank" rel="noopener" style="display:block; text-align:center; margin-top:8px; font-size:11px; color:var(--kc-primary); text-decoration:none;">Support</a>';
     html += '<div id="kc-expiry-info" style="display:none; margin-top:10px; font-size:11px; text-align:center; color:var(--kc-primary); font-weight:bold;"></div>';
     html += '</div>';
-    html += '<div class="kc-divider"></div><div id="kc-info" class="kc-info"></div><div id="kc-engine-retry-row"><span id="kc-engine-retry">Retry engine</span></div><div id="kc-body" class="kc-body"><span id="kc-status">Enter key to start…</span><div id="kc-move-0" style="display:none; justify-content:space-between; margin-bottom:6px;"><span id="kc-san-0" style="color:var(--kc-primary); font-size:14px;"></span><span id="kc-eval-0" style="color:var(--kc-text); font-size:12px; font-family:monospace;"></span></div><div id="kc-move-1" style="display:none; justify-content:space-between; margin-bottom:6px;"><span id="kc-san-1" style="color:var(--kc-primary); font-size:14px;"></span><span id="kc-eval-1" style="color:var(--kc-text); font-size:12px; font-family:monospace;"></span></div></div></div>';
+    html += '<div class="kc-divider"></div><div id="kc-info" class="kc-info"></div><div id="kc-engine-retry-row"><span id="kc-engine-retry">Retry engine</span></div><div id="kc-body" class="kc-body"><span id="kc-status">Enter key to start…</span><div id="kc-move-0" class="kc-move-row kc-best"><span id="kc-san-0" class="kc-san" style="color:var(--kc-primary); font-size:14px;"></span><span id="kc-eval-0" class="kc-eval-badge" style="color:var(--kc-text); font-size:12px; font-family:monospace;"></span></div><div id="kc-move-1" class="kc-move-row"><span id="kc-san-1" class="kc-san" style="color:var(--kc-primary); font-size:14px;"></span><span id="kc-eval-1" class="kc-eval-badge" style="color:var(--kc-text); font-size:12px; font-family:monospace;"></span></div></div></div>';
     panel.innerHTML = html;
     document.body.appendChild(panel);
+    panel.addEventListener('click', e => {
+        if (e.target.closest && e.target.closest('button, a, .kc-tab, #kc-toggle')) playUiSound('tap');
+    });
+    panel.addEventListener('change', e => {
+        if (e.target.matches && e.target.matches('input[type="checkbox"], input[type="range"]')) playUiSound('tap');
+    });
     applyTheme();
     const header = document.getElementById('kc-header');
     const toggleBtn = document.getElementById('kc-toggle');
@@ -830,13 +1174,15 @@ function buildPanel() {
         box.className = 'kc-modal-box';
         const mTitle = document.createElement('div');
         mTitle.className = 'kc-modal-title';
-        mTitle.textContent = 'Select Theme';
+        mTitle.textContent = 'CHOOSE YOUR COLORS.';
         box.appendChild(mTitle);
         const opts = [
             ['midnight', 'Midnight', '#1c1c1e', '#81b64c', false],
             ['emerald', 'Emerald', '#112b1d', '#2ecc71', false],
             ['crimson', 'Crimson', '#2b1111', '#e74c3c', false],
             ['cyberpunk', 'Cyberpunk', '#0a0a0a', '#00e5ff', true],
+            ['aurora', 'Aurora', '#0b1f1c', '#2dd4bf', false],
+            ['sunset', 'Sunset', '#2b1210', '#ff7a59', false],
             ['light', 'Light Mode', '#f5f6fa', '#000000', false]
         ];
         for (let i = 0; i < opts.length; i++) {
@@ -861,15 +1207,19 @@ function buildPanel() {
         modal.addEventListener('click', (e) => {
             const opt = e.target.closest ? e.target.closest('.kc-theme-opt') : null;
             if (opt) {
+                playUiSound('theme');
                 const key = opt.getAttribute('data-theme');
                 if (THEMES[key]) {
                     theme = { primary: THEMES[key].primary, bg: THEMES[key].bg, text: THEMES[key].text, arrow: THEMES[key].arrow };
-                    applyTheme();
+                    applyTheme(true);
                 }
                 modal.classList.remove('kc-modal-open');
                 return;
             }
-            if (e.target.id === 'kc-modal-close' || e.target === modal) modal.classList.remove('kc-modal-open');
+            if (e.target.id === 'kc-modal-close' || e.target === modal) {
+                playUiSound('tap');
+                modal.classList.remove('kc-modal-open');
+            }
         });
     }
     document.getElementById('kc-theme-btn').addEventListener('click', () => {
@@ -924,72 +1274,66 @@ function buildPanel() {
         const statusDotEl = document.getElementById('kc-status-dot');
         if (statusDotEl) { statusDotEl.style.background = '#777'; statusDotEl.style.boxShadow = 'none'; }
     };
-    const submitKey = () => {
-        licenseKey = licenseInput.value.trim();
-        if (licenseKey.length > 50) { updatePanel('Key is too long.', ''); return; }
-        GM_setValue('orsted_key', licenseKey);
-        fenCache.clear();
-        lastFen = '';
-        noMovesFen = '';
+    const revokeLicense = (message, detail) => {
         hasSubmittedKey = false;
+        hideAuthUI();
+        GM_setValue('orsted_valid_until', 0);
+        storedExpiryDate = '';
+        GM_setValue('orsted_expiry', '');
+        cancelDelayTimer();
         clearHighlights();
-        updatePanel('Validating key…', '');
-        const doRequest = (migrate) => {
-            const url = SERVER_URL + '/api/validate?key=' + encodeURIComponent(licenseKey) +
+        currentMoves = [];
+        fenCache.clear(); turboCache.clear();
+        lastFen = ''; noMovesFen = ''; lastPredictedFen = '';
+        predictionActive = false;
+        if (sfWorker) { try { sfWorker.postMessage('stop'); } catch (e) {} }
+        updatePanel(message, detail || '');
+    };
+    licenseSession = createLicenseSession({
+        now: () => Date.now(),
+        monotonic: () => performance.now(),
+        schedule: orstedTimeout,
+        cancel: orstedClearTimeout,
+        canMigrate: !!oldHwid,
+        revoke: revokeLicense,
+        grant: (payload, background) => {
+            hasSubmittedKey = true;
+            if (!background || !isKeyValid) showAuthUI();
+            storedExpiryDate = payload.expires_at;
+            GM_setValue('orsted_expiry', storedExpiryDate);
+            // Deliberately do not persist an offline authorization deadline.
+            GM_setValue('orsted_valid_until', 0);
+            updateExpiryUI(storedExpiryDate);
+            if (!background) {
+                updatePanel('Key Validated.', '');
+                flashLicenseStatus('success');
+            }
+            if (!tickRunning) tick();
+        },
+        request: (key, migrate, onload, onerror) => {
+            const url = SERVER_URL + '/api/validate?key=' + encodeURIComponent(key) +
                 '&hwid=' + encodeURIComponent(deviceHwid) +
                 '&ver=' + encodeURIComponent(CLIENT_VERSION) +
                 (migrate ? '&migrate=1' : '');
             GM_xmlhttpRequest({
-                method: "GET",
-                url: url,
-                timeout: 15000,
-                onload: function (response) {
-                    if (response.status === 401) {
-                        hasSubmittedKey = false;
-                        hideAuthUI();
-                        GM_setValue('orsted_valid_until', 0);
-                        updatePanel('Invalid or Expired.', 'Check your key.');
-                        flashLicenseStatus('error');
-                    }
-                    else if (response.status === 403) {
-                        if (!migrate && oldHwid) {
-                            doRequest(true);
-                            return;
-                        }
-                        hasSubmittedKey = false;
-                        hideAuthUI();
-                        updatePanel('Locked to another device.', 'Contact support to reset.');
-                        flashLicenseStatus('error');
-                    }
-                    else if (response.status === 426) {
-                        hasSubmittedKey = false;
-                        hideAuthUI();
-                        updatePanel('Update required.', 'Please update the script from DM.');
-                    }
-                    else if (response.status === 200) {
-                        hasSubmittedKey = true;
-                        showAuthUI();
-                        updatePanel('Key Validated.', '');
-                        flashLicenseStatus('success');
-                        GM_setValue('orsted_valid_until', Date.now() + (24 * 60 * 60 * 1000));
-                        try {
-                            const resData = JSON.parse(response.responseText);
-                            if (resData.expires_at) {
-                                storedExpiryDate = resData.expires_at;
-                                GM_setValue('orsted_expiry', storedExpiryDate);
-                                updateExpiryUI(storedExpiryDate);
-                            }
-                        } catch (e) {}
-                        tick();
-                    }
-                    else { updatePanel('Server error (' + response.status + ')', ''); }
-                },
-                onerror: function () { updatePanel('Network error.', 'Check internet.'); },
-                ontimeout: function () { updatePanel('Timeout.', 'Server waking up. Tap Enter.'); }
+                method: 'GET', url, timeout: 15000,
+                headers: { 'Cache-Control': 'no-cache' },
+                onload, onerror, ontimeout: onerror
             });
-        };
-        doRequest(false);
+        }
+    });
+    const submitKey = () => {
+        const nextKey = licenseInput.value.trim();
+        if (nextKey.length > 50) {
+            licenseSession.stop();
+            updatePanel('Key is too long.', '');
+            return;
+        }
+        licenseKey = nextKey;
+        GM_setValue('orsted_key', licenseKey);
+        licenseSession.validate(licenseKey);
     };
+    refreshLicense = () => licenseSession.validate(licenseKey);
     enterBtn.addEventListener('click', submitKey);
     licenseInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') submitKey(); });
     pasteBtn.addEventListener('click', async () => {
@@ -999,6 +1343,7 @@ function buildPanel() {
         } catch (err) { alert("Failed to read clipboard."); }
     });
     clearBtn.addEventListener('click', () => {
+        licenseSession.stop();
         licenseInput.value = ''; licenseKey = ''; GM_setValue('orsted_key', '');
         GM_setValue('orsted_valid_until', 0);
         GM_setValue('orsted_expiry', '');
@@ -1045,6 +1390,10 @@ function buildPanel() {
     bulletToggle.addEventListener('change', (e) => {
         useBulletMode = e.target.checked;
         GM_setValue('orsted_bullet', useBulletMode);
+        fenCache.clear();
+        turboCache.clear();
+        lastPredictedFen = '';
+        lastFen = '';
         syncMultiPV();
     });
     liteToggle.addEventListener('change', (e) => {
@@ -1084,20 +1433,19 @@ function buildPanel() {
         if (e.target !== toggleBtn && hasDragged) return;
         isMinimized = !isMinimized;
         if (isMinimized) {
-            content.style.display = 'none'; toggleBtn.textContent = '+'; panel.style.width = 'auto'; panel.style.padding = '8px 12px';
+            content.style.display = 'none'; toggleBtn.textContent = '+'; toggleBtn.classList.remove('kc-open'); panel.style.width = 'auto'; panel.style.padding = '8px 12px';
             content.classList.remove('kc-opening');
         } else {
-            content.style.display = 'block'; toggleBtn.textContent = '−'; panel.style.width = '303px'; panel.style.padding = '12px';
+            content.style.display = 'block'; toggleBtn.textContent = '+'; toggleBtn.classList.add('kc-open'); panel.style.width = '303px'; panel.style.padding = '12px';
             content.classList.add('kc-opening');
             setTimeout(() => content.classList.remove('kc-opening'), 220);
         }
     });
 
-    // TEMPORARY BYPASS: Skip license validation, open features directly
-    showAuthUI();
-    updatePanel('Bypass Active.', '');
-    hasSubmittedKey = true;
-    tick();
+    // Always validate saved keys online. Ignore old 24-hour cached approvals.
+    GM_setValue('orsted_valid_until', 0);
+    if (!licenseKey) revokeLicense('Enter key to start…', '');
+    else refreshLicense();
 }
 function flashLicenseStatus(kind) {
     if (!panel) return;
@@ -1205,7 +1553,7 @@ function readBoardChessCom() {
         if (collision) {
             const nowC = Date.now();
             if (!collideSince) collideSince = nowC;
-            if (nowC - collideSince < BOARD_COLLIDE_MAX_MS) {
+            if (nowC - collideSince < collideMaxMs()) {
                 if (lastDrawnMove) clearHighlights();
                 return null;
             }
@@ -1265,7 +1613,7 @@ function readBoardLichess() {
         const now = Date.now();
         if (collision) {
             if (!collideSince) collideSince = now;
-            if (now - collideSince < BOARD_COLLIDE_MAX_MS) {
+            if (now - collideSince < collideMaxMs()) {
                 if (lastDrawnMove) clearHighlights();
                 return null;
             }
@@ -1299,7 +1647,7 @@ function readBoardLichess() {
         let turn = turnFromMoves;
         if (turnFromClock && turnFromClock !== turnFromMoves) {
             if (!lcConflictSince) lcConflictSince = now;
-            if (lcAbortEnabled && now - lcConflictSince < LC_CONFLICT_MAX_MS) {
+            if (lcAbortEnabled && now - lcConflictSince < conflictMaxMs()) {
                 window.__orstedTurnConflictCount++;
                 if (lastDrawnMove) clearHighlights();
                 return null;
@@ -1456,6 +1804,7 @@ function setupVisualLayer(boardElement) {
 }
 let lastDrawnMove = "";
 function drawHighlights(moves, isFlipped, boardElement, fen) {
+    if (!hasLicenseAccess()) return;
     if (moves.length === 0 || !moves[0].move) return;
     const currentMove = moves[0].move + isFlipped;
     if (currentMove === lastDrawnMove) return;
@@ -1729,10 +2078,13 @@ function applyUci(src, dst, uci) {
     return pc;
 }
 function desiredMultiPV() {
-    if (targetElo >= 2400) return useBulletMode ? 5 : 7;
-    if (targetElo >= 1800) return useBulletMode ? 6 : 8;
-    if (targetElo >= 1400) return useBulletMode ? 8 : 10;
-    return useBulletMode ? 10 : 12;
+    // Bullet: only the best line (+1 spare) — searching 5-12 lines in an
+    // 80ms window wastes most of the budget and delays the arrow.
+    if (useBulletMode) return 2;
+    if (targetElo >= 2400) return 5;
+    if (targetElo >= 1800) return 6;
+    if (targetElo >= 1400) return 7;
+    return 8;
 }
 function syncMultiPV() {
     if (!sfWorker || !sfReady) return;
@@ -1749,7 +2101,9 @@ function buildMoveResultFromVariants(dataVariants, fen, turn) {
     let selectedMove = trueBest;
     let isTopMove = true;
     const n = dataVariants.length;
-    if (targetElo < 2800 && n > 1) {
+    // Bullet always plays the engine's best move — humanization costs
+    // 50-200ms of synchronous analysis the clock doesn't have.
+    if (targetElo < 2800 && n > 1 && !useBulletMode) {
         const f = (2800 - targetElo) / 2000;
         const mineWhite = (turn === 'w');
         const missD1 = 0.52 * Math.pow(f, 4);
@@ -1878,10 +2232,10 @@ function cachePut(fen, moves, positionEval) {
     if (fenCache.size > CACHE_MAX) fenCache.delete(fenCache.keys().next().value);
 }
 async function predictOpponentMove(oppFen, oppTurn) {
-    const curMovetime = useBulletMode ? 150 : 250;
-    const curPredictMt = useBulletMode ? 100 : 200;
+    const curMovetime = useBulletMode ? BULLET_MOVETIME_MS : ARROW_MOVETIME_MS;
+    const curPredictMt = useBulletMode ? 60 : 150;
     if (!useTurbo) return;
-    if (!hasSubmittedKey) return;
+    if (!hasLicenseAccess()) return;
     if (!sfReady || !sfWorker) return;
     if (inFlight) return;
     if (predictionActive) return;
@@ -1927,7 +2281,7 @@ async function predictOpponentMove(oppFen, oppTurn) {
     }
 }
 async function analyzeFen(fen, turn, userColor, isFlipped, boardElement) {
-    if (!hasSubmittedKey) return;
+    if (!hasLicenseAccess()) return;
     if (!fen) return;
     const cacheKey = fen + "_" + targetElo;
     if (cacheKey === lastFen && (currentMoves.length || inFlight || noMovesFen === cacheKey)) return;
@@ -1968,12 +2322,17 @@ async function analyzeFen(fen, turn, userColor, isFlipped, boardElement) {
     inFlight = true;
     let dataVariants = null;
     try {
-        dataVariants = await askArrowEngine(fen, useBulletMode ? 150 : 250);
+        dataVariants = await askArrowEngine(fen, useBulletMode ? BULLET_MOVETIME_MS : ARROW_MOVETIME_MS);
     } catch (e) {
         dataVariants = null;
     } finally {
         inFlight = false;
     }
+
+    // Recheck authorization after asynchronous engine work.
+    if (!hasLicenseAccess()) return;
+    // A board change during search invalidates its UI result.
+    if (lastFen !== cacheKey || !wasMyTurnLastTick) return;
 
     if (dataVariants === null) {
         lastFen = '';
@@ -2035,10 +2394,11 @@ async function analyzeFen(fen, turn, userColor, isFlipped, boardElement) {
     }
 }
 function renderResult(moves, turn, isFlipped, boardElement, fen, positionEval) {
-    if (!panel) return;
+    if (!panel || !hasLicenseAccess()) return;
     const delayMs = getHumanDelay();
     const executeRender = () => {
         activeDelayTimer = null;
+        if (!hasLicenseAccess()) return;
         const bData = readBoardDispatch();
         if (!bData) return;
         const currentFen = gridToFen(bData.grid, bData.turn);
@@ -2110,14 +2470,16 @@ function tick(force) {
     if (force) {
         window.__orstedForcedTickCount++;
     } else {
-        if (nowMs - lastTickAt < 200) return;
+        if (nowMs - lastTickAt < TICK_THROTTLE_MS) return;
         lastTickAt = nowMs;
     }
     if (!tickRunning) tickRunning = true;
     try {
+        if (!hasLicenseAccess()) return;
         const site = detectSite();
         if (!site) return;
         if (hasSubmittedKey) kickEngine();
+        // Never analyze a half-animated board, even in Bullet.
         if (isBoardAnimating()) return;
         window.__orstedTickCount++;
 
@@ -2209,7 +2571,7 @@ function tick(force) {
         }
     } catch (e) {
     } finally {
-        if (!force) orstedTimeout(tick, 250);
+        if (!force) orstedTimeout(tick, TICK_MS);
     }
 }
 window.addEventListener('beforeunload', () => {
@@ -2219,6 +2581,7 @@ window.addEventListener('beforeunload', () => {
     teardownMoveListObserver();
 });
 window.addEventListener('pagehide', () => {
+    if (licenseSession) licenseSession.stop();
     tickRunning = false;
     cancelDelayTimer();
     teardownEngine();
@@ -2229,6 +2592,7 @@ window.addEventListener('pagehide', () => {
 });
 window.addEventListener('pageshow', (e) => {
     if (!e.persisted) return;
+    if (refreshLicense) refreshLicense();
     if (audioCtx && audioCtx.state === 'suspended' && !useSmoothMode) {
         audioCtx.resume().catch(() => {});
     }
@@ -2245,10 +2609,12 @@ window.addEventListener('pageshow', (e) => {
 });
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+        if (licenseSession) licenseSession.stop();
         if (audioCtx && audioCtx.state === 'running') {
             audioCtx.suspend().catch(() => {});
         }
     } else {
+        if (refreshLicense) refreshLicense();
         if (audioCtx && audioCtx.state === 'suspended' && !useSmoothMode) {
             audioCtx.resume().catch(() => {});
         }
@@ -2271,7 +2637,7 @@ function start() {
     initLocalEngine();
     const setupUI = () => {
         buildPanel();
-        orstedTimeout(tick, 250);
+        orstedTimeout(tick, TICK_MS);
     };
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', setupUI);
