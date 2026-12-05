@@ -120,3 +120,10 @@ release. Idle yaw also brakes to rest on contact. Original procedural seamless
 hammer-whirl Foley follows measured rotation speed, with smoothed bounded gain
 and speed-linked pitch. Idle yaw is silent; mute/system effects settings suppress
 playback, and pause/invisibility/detach stop audio. No film audio is included.
+
+Rotation audio fix: the continuous whirl now uses Android game/media audio, not
+the system touch-effects stream. Disabling touch sounds no longer mutes rotation.
+Home volume buttons adjust media volume. Media mute still silences the whirl;
+Android may play media even in silent/vibrate mode. Sample peak normalized and
+speed/gain response raised for audible ordinary drags. On device verify media
+volume on, touch sounds off, slow/fast drags, braking, background and media mute.

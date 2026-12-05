@@ -58,6 +58,7 @@ class SitePickerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         setContentView(R.layout.activity_picker)
 
         sharedPrefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
