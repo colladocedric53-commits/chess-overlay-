@@ -190,7 +190,7 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
                         velocityTracker?.getYVelocity(pointer) ?: 0f)/resources.displayMetrics.density
                     lastDragTime=now
                     renderer.rotate(dx/resources.displayMetrics.density, dy/resources.displayMetrics.density)
-                    if (visible) surface?.requestRender()
+                    surface?.requestRender()
                     lastX=x; lastY=y
                 }
             }
