@@ -127,3 +127,11 @@ Home volume buttons adjust media volume. Media mute still silences the whirl;
 Android may play media even in silent/vibrate mode. Sample peak normalized and
 speed/gain response raised for audible ordinary drags. On device verify media
 volume on, touch sounds off, slow/fast drags, braking, background and media mute.
+
+Offscreen knight: scrolling no longer clears velocity or mutes the whirl. Physics
+and speed-linked audio continue while home is active; invisible GL frames are
+skipped. App pause/detach and reduced motion still stop physics/audio.
+Headline: 17 total phrases (16 alternatives), seven-second cadence, 320ms exit
+and 1700ms kinetic reveal. Tallest phrase reserves height at current width/font
+scale. Offscreen and touch-exploration users are not cycled; reduced motion uses
+an immediate text swap. Timers/animations are cleaned up on pause/destroy.

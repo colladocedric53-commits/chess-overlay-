@@ -43,6 +43,7 @@ class SitePickerActivity : AppCompatActivity() {
     private lateinit var uiSounds: UiSoundEffects
     private var themeCrossfade: ThemeCrossfade? = null
     private var themeDialog: BottomSheetDialog? = null
+    private var headlineRotator: HeadlineRotator? = null
     private var homeEntrance: SpatialEntranceAnimator? = null
     private data class HomeTheme(val name: String, val accent: String, val bg: String,
                                  val surface: String, val text: String, val muted: String)
@@ -81,6 +82,7 @@ class SitePickerActivity : AppCompatActivity() {
         }
 
         suppressDefaultClicks(findViewById(R.id.pickerRoot))
+        headlineRotator = HeadlineRotator(findViewById(R.id.pickerTitle), ::motionAllowed)
         val currentDesktop = sharedPrefs.getBoolean(KEY_DESKTOP, false)
         desktopModeSwitch.isChecked = currentDesktop
 
@@ -113,10 +115,12 @@ class SitePickerActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        headlineRotator?.start()
         findViewById<ChessAtelierView>(R.id.heroPiece).resumeRenderer()
     }
 
     override fun onPause() {
+        headlineRotator?.stop()
         homeEntrance?.finish()
         themeCrossfade?.finish()
         findViewById<ChessAtelierView>(R.id.heroPiece).pauseRenderer()
@@ -304,6 +308,7 @@ class SitePickerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        headlineRotator?.destroy()
         themeCrossfade?.finish()
         uiSounds.release()
         homeEntrance?.finish()

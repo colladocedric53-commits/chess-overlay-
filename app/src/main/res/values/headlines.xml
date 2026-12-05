@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="command_headlines">
+        <item>READ THE BOARD.\nTAKE COMMAND.</item>
+        <item>SEIZE THE FILE.\nBREAK THE LINE.</item>
+        <item>HOLD YOUR GROUND.\nSTRIKE WITH PURPOSE.</item>
+        <item>SEE THE THREAT.\nOWN THE ANSWER.</item>
+        <item>BUILD THE ATTACK.\nFINISH THE FIGHT.</item>
+        <item>CONTROL THE CENTER.\nDICTATE THE GAME.</item>
+        <item>MAKE THE PLAN.\nFORCE THE ISSUE.</item>
+        <item>FIND THE WEAKNESS.\nAPPLY THE PRESSURE.</item>
+        <item>GUARD YOUR KING.\nUNLEASH YOUR PIECES.</item>
+        <item>CLAIM THE SPACE.\nDENY THE ESCAPE.</item>
+        <item>CALCULATE DEEPER.\nSTRIKE CLEANER.</item>
+        <item>BREAK THE DEFENSE.\nCOMMAND THE ENDGAME.</item>
+        <item>TURN THE POSITION.\nCHANGE THE BATTLE.</item>
+        <item>KEEP YOUR NERVE.\nMAKE YOUR MOVE.</item>
+        <item>OPEN THE LINES.\nCLOSE THE TRAP.</item>
+        <item>SHARPEN YOUR VISION.\nTAKE THE INITIATIVE.</item>
+        <item>EVERY SQUARE COUNTS.\nEVERY MOVE MATTERS.</item>
+    </string-array>
+</resources>

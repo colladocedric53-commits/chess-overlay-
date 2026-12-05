@@ -50,27 +50,27 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
             val visible = getLocalVisibleRect(visibleBounds)
             val motionAllowed = Settings.Global.getFloat(context.contentResolver,
                 Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0f
-            if (!visible || !motionAllowed) momentum.stop()
+            if (!motionAllowed) momentum.stop()
             var audibleSpeed = 0f
             idleSpinning = false
-            if (visible && motionAllowed) {
+            if (motionAllowed) {
                 if (momentum.running) {
                     val (dx,dy)=momentum.step(dt/1000f)
                     renderer.rotate(dx,dy)
                     audibleSpeed = momentum.speed
                     lastInteraction=time
-                    surface?.requestRender()
+                    if (visible) surface?.requestRender()
                 } else if (pointer == MotionEvent.INVALID_POINTER_ID && time-lastInteraction>2500L) {
                     idleSpinning = true
                     renderer.rotate(dt/1000f*4f/.55f,0f)
                     backdrop.phase=(backdrop.phase+dt/90000f)%1f
-                    surface?.requestRender()
+                    if (visible) surface?.requestRender()
                 }
             }
-            if (visible && pointer != MotionEvent.INVALID_POINTER_ID && time-lastDragTime<80L) {
+            if (pointer != MotionEvent.INVALID_POINTER_ID && time-lastDragTime<80L) {
                 audibleSpeed = maxOf(audibleSpeed,dragSpeed)
             }
-            if (visible && motionAllowed) spinSound?.update(audibleSpeed,dt/1000f)
+            if (motionAllowed) spinSound?.update(audibleSpeed,dt/1000f)
             else spinSound?.stop()
             postOnAnimation(this)
         }
@@ -190,7 +190,7 @@ class ChessAtelierView @JvmOverloads constructor(context: Context, attrs: Attrib
                         velocityTracker?.getYVelocity(pointer) ?: 0f)/resources.displayMetrics.density
                     lastDragTime=now
                     renderer.rotate(dx/resources.displayMetrics.density, dy/resources.displayMetrics.density)
-                    surface?.requestRender()
+                    if (visible) surface?.requestRender()
                     lastX=x; lastY=y
                 }
             }
